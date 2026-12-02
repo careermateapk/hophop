@@ -25,6 +25,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/google/
   fonts:
     # Poppins (SIL Open Font License 1.1). Supports Hindi (Devanagari) too.
     - family: Poppins

@@ -117,13 +117,7 @@ class _LoginScreenState extends State<LoginScreen> {
 class _GoogleG extends StatelessWidget {
   const _GoogleG();
   @override
-  Widget build(BuildContext context) => Container(
-        width: 26,
-        height: 26,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.line)),
-        child: const Text('G', style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF4285F4), fontSize: 15)),
-      );
+  Widget build(BuildContext context) => Image.asset('assets/google/google_g.png', width: 22, height: 22);
 }
 
 /// First-time profile (and later "Edit profile").
