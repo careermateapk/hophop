@@ -43,6 +43,9 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS support (
     id TEXT PRIMARY KEY, user_id TEXT, from_admin INTEGER, text TEXT, created_at TEXT, read INTEGER DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS support_user ON support(user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS ads (
+    id TEXT PRIMARY KEY, title TEXT, subtitle TEXT, cta TEXT, color TEXT, image_id TEXT, action TEXT, link TEXT,
+    start_date TEXT, end_date TEXT, audience TEXT DEFAULT 'all', active INTEGER DEFAULT 1, views INTEGER DEFAULT 0, taps INTEGER DEFAULT 0, created_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS blocks (user_id TEXT, blocked_id TEXT, PRIMARY KEY(user_id, blocked_id))`,
 ];
 

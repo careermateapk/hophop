@@ -192,6 +192,22 @@ const relMe = (await ok('GET', '/me', B.token)).user.reliability;
 assert.ok(relMe.passenger && relMe.driver && typeof relMe.passenger.level === 'string');
 assert.ok((await ok('GET', '/users/' + A.user.id, W.token)).reliability.driver);
 
+// ads
+await fail(403, 'POST', '/admin/ads', B.token, { title: 'x' });
+const ad = await ok('POST', '/admin/ads', ADM.token, { title: 'Weekend trip?', subtitle: 'Save', action: 'search', imageBase64: PNG }, true);
+let ads = await ok('GET', '/ads', W.token);
+assert.equal(ads.ads.length, 1);
+assert.ok(ads.ads[0].image);
+const imgRes = await call('GET', ads.ads[0].image.replace('/api', ''), W.token);
+assert.equal(imgRes.status, 200, 'ad image visible to members');
+await ok('POST', `/ads/${ad.id}/tap`, W.token);
+const al = await ok('GET', '/admin/ads', ADM.token);
+assert.equal(al.ads[0].taps, 1);
+await ok('POST', `/admin/ads/${ad.id}/active`, ADM.token, { active: false });
+assert.equal((await ok('GET', '/ads', W.token)).ads.length, 0);
+await fail(400, 'POST', '/admin/ads', ADM.token, { title: 'x', action: 'link', link: 'http://bad' });
+await ok('DELETE', `/admin/ads/${ad.id}`, ADM.token);
+
 // driver cancels ride → passengers told; block; delete account
 await ok('POST', `/rides/${lr.ids[0]}/book`, ADM.token, { date: plus(2), seats: 1 }).catch(() => null);
 await ok('DELETE', `/rides/${commute.ids[0]}`, A.token);

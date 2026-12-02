@@ -16,19 +16,21 @@ class _AdminHomeState extends State<AdminHome> {
   int tab = 0;
   @override
   Widget build(BuildContext context) {
-    final pages = [_Dashboard(onGo: (i) => setState(() => tab = i)), const _Verify(), const _Reports(), const _Users(), const _SupportThreads()];
+    final pages = [_Dashboard(onGo: (i) => setState(() => tab = i)), const _Verify(), const _Reports(), const _Users(), const _SupportThreads(), const _Ads()];
     return Scaffold(
       body: IndexedStack(index: tab, children: pages),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (i) => setState(() => tab = i),
         indicatorColor: C.yellow,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Dashboard'),
           NavigationDestination(icon: Icon(Icons.verified_user_outlined), label: 'Verify'),
           NavigationDestination(icon: Icon(Icons.flag_outlined), label: 'Reports'),
           NavigationDestination(icon: Icon(Icons.people_outline), label: 'Users'),
           NavigationDestination(icon: Icon(Icons.support_agent), label: 'Support'),
+          NavigationDestination(icon: Icon(Icons.campaign_outlined), label: 'Ads'),
         ],
       ),
     );
@@ -129,6 +131,7 @@ class _Verify extends StatelessWidget {
               labelColor: C.yellow,
               unselectedLabelColor: Colors.white70,
               indicatorColor: C.yellow,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
               tabs: [Tab(text: 'Drivers'), Tab(text: 'Member IDs')],
             ),
           ),
@@ -756,6 +759,260 @@ class _SupportThreadState extends State<_SupportThread> {
               ),
             ]),
           ),
+        ),
+      ]),
+    );
+  }
+}
+
+// ---------------- Ads ----------------
+const _adColors = {
+  'green': [Color(0xFF0E9F6E), Color(0xFF065F46)],
+  'orange': [Color(0xFFF59E0B), Color(0xFFB45309)],
+  'blue': [Color(0xFF3B82F6), Color(0xFF1E40AF)],
+  'purple': [Color(0xFF8B5CF6), Color(0xFF5B21B6)],
+  'dark': [Color(0xFF334155), Color(0xFF0F172A)],
+};
+
+class _Ads extends StatefulWidget {
+  const _Ads();
+  @override
+  State<_Ads> createState() => _AdsState();
+}
+
+class _AdsState extends State<_Ads> {
+  Key k = UniqueKey();
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: _bar('Ads'),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: C.yellow,
+        foregroundColor: C.ink,
+        onPressed: () async {
+          final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const _NewAd()));
+          if (ok == true) setState(() => k = UniqueKey());
+        },
+        icon: const Icon(Icons.add),
+        label: const Text('New ad', style: TextStyle(fontWeight: FontWeight.w700)),
+      ),
+      body: Loader<List>(
+        key: k,
+        load: () async => (await Api.get('/admin/ads'))['ads'] as List,
+        builder: (context, list, reload) {
+          if (list.isEmpty) return const EmptyView(icon: Icons.campaign_outlined, title: 'No ads yet', body: 'Tap "New ad" to show a banner on the Home screen.');
+          return RefreshIndicator(
+            onRefresh: reload,
+            child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 100), children: [
+              const Text('Banners shown on the Home screen of the HopHop app', style: TextStyle(color: C.muted, fontSize: 13)),
+              const SizedBox(height: 10),
+              for (final a in list) _card(context, Map<String, dynamic>.from(a)),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _card(BuildContext context, Map<String, dynamic> a) {
+    final g = _adColors[a['color']] ?? _adColors['green']!;
+    final state = a['state'] as String;
+    final (Color bg, Color fg) = switch (state) {
+      'live' => (C.mint, C.green),
+      'scheduled' => (C.amberBg, C.amber),
+      _ => (const Color(0xFFF1F5F9), C.muted),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: CardBox(
+        padding: EdgeInsets.zero,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+            child: Container(
+              height: 86,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(gradient: LinearGradient(colors: g)),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(a['title'] as String, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
+                    if ((a['subtitle'] as String).isNotEmpty) Text(a['subtitle'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
+                  ]),
+                ),
+                if (a['image'] != null) ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(width: 90, child: AuthImage(a['image'] as String, height: 62))),
+              ]),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+            child: Row(children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+                child: Text(state[0].toUpperCase() + state.substring(1), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${a['startDate'] ?? 'Now'} → ${a['endDate'] ?? 'No end'} · ${a['views']} views · ${a['taps']} taps · ${a['audience']}',
+                  style: const TextStyle(fontSize: 11, color: C.muted),
+                ),
+              ),
+              Switch(
+                value: a['active'] == true,
+                activeThumbColor: Colors.white,
+                activeTrackColor: C.brand,
+                onChanged: (v) async {
+                  if (await act(context, () => Api.post('/admin/ads/${a['id']}/active', {'active': v}))) setState(() => k = UniqueKey());
+                },
+              ),
+              IconButton(
+                tooltip: 'Delete',
+                icon: const Icon(Icons.delete_outline, color: C.red),
+                onPressed: () async {
+                  if (!await confirm(context, 'Delete this ad?', 'It will be removed from the app.', ok: 'Delete', danger: true)) return;
+                  if (context.mounted && await act(context, () => Api.delete('/admin/ads/${a['id']}'))) setState(() => k = UniqueKey());
+                },
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _NewAd extends StatefulWidget {
+  const _NewAd();
+  @override
+  State<_NewAd> createState() => _NewAdState();
+}
+
+class _NewAdState extends State<_NewAd> {
+  final title = TextEditingController();
+  final subtitle = TextEditingController();
+  final cta = TextEditingController();
+  final link = TextEditingController();
+  String color = 'green', action = 'search', audience = 'all';
+  String? start, end, image;
+  bool busy = false;
+
+  Future<String?> _date(String? cur) async {
+    final now = DateTime.now();
+    final d = await showDatePicker(context: context, initialDate: cur != null ? DateTime.parse(cur) : now, firstDate: now.subtract(const Duration(days: 1)), lastDate: now.add(const Duration(days: 365)));
+    return d == null ? cur : ymd(d);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget chips(List<(String, String)> opts, String value, ValueChanged<String> on) =>
+        Wrap(spacing: 8, runSpacing: 8, children: [for (final o in opts) SelectChip(o.$2, on: value == o.$1, onTap: () => setState(() => on(o.$1)))]);
+    final g = _adColors[color]!;
+    return Scaffold(
+      appBar: AppBar(title: const Text('New ad')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        // live preview
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            height: 120,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(gradient: LinearGradient(colors: g)),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title.text.isEmpty ? 'Your title' : title.text, maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                  Text(subtitle.text, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)),
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(color: C.yellow, borderRadius: BorderRadius.circular(10)),
+                    child: Text('${cta.text.isNotEmpty ? cta.text : action == 'offer' ? 'Offer a ride' : action == 'link' ? 'Know more' : 'Find rides'} →',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
+                ]),
+              ),
+              if (image != null) const Icon(Icons.image_outlined, color: Colors.white, size: 40),
+            ]),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const FieldLabel('Banner image (optional)'),
+        OutlinedButton.icon(
+          onPressed: () async {
+            final b = await pickPhotoBase64(context, allowCamera: false);
+            if (b != null) setState(() => image = b);
+          },
+          icon: Icon(image == null ? Icons.add_photo_alternate_outlined : Icons.check_circle, color: C.green),
+          label: Text(image == null ? 'Choose image' : 'Image added – change'),
+        ),
+        const SizedBox(height: 12),
+        const FieldLabel('Title'),
+        TextField(controller: title, maxLength: 60, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'Weekend trip to Nainital?', counterText: '')),
+        const SizedBox(height: 12),
+        const FieldLabel('Subtitle'),
+        TextField(controller: subtitle, maxLength: 120, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'Share the ride and save', counterText: '')),
+        const SizedBox(height: 12),
+        const FieldLabel('Colour'),
+        Wrap(spacing: 10, children: [
+          for (final e in _adColors.entries)
+            GestureDetector(
+              onTap: () => setState(() => color = e.key),
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: e.value),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: color == e.key ? C.ink : Colors.transparent, width: 3),
+                ),
+              ),
+            ),
+        ]),
+        const SizedBox(height: 14),
+        const FieldLabel('Button opens'),
+        chips([('search', 'Search screen'), ('offer', 'Offer ride'), ('link', 'Website link')], action, (v) => action = v),
+        if (action == 'link') ...[
+          const SizedBox(height: 10),
+          TextField(controller: link, keyboardType: TextInputType.url, decoration: const InputDecoration(hintText: 'https://…')),
+        ],
+        const SizedBox(height: 12),
+        const FieldLabel('Button text (optional)'),
+        TextField(controller: cta, maxLength: 24, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'Find rides', counterText: '')),
+        const SizedBox(height: 12),
+        const FieldLabel('Show from – to'),
+        Row(children: [
+          Expanded(child: OutlinedButton(onPressed: () async { final d = await _date(start); setState(() => start = d); }, child: Text(start ?? 'From today'))),
+          const SizedBox(width: 10),
+          Expanded(child: OutlinedButton(onPressed: () async { final d = await _date(end); setState(() => end = d); }, child: Text(end ?? 'No end date'))),
+        ]),
+        const SizedBox(height: 14),
+        const FieldLabel('Show to'),
+        chips([('all', 'Everyone'), ('passengers', 'Passengers'), ('drivers', 'Drivers')], audience, (v) => audience = v),
+        const SizedBox(height: 24),
+        ElevatedButton(
+          onPressed: busy
+              ? null
+              : () async {
+                  setState(() => busy = true);
+                  final ok = await act(context, () => Api.post('/admin/ads', {
+                        'title': title.text.trim(),
+                        'subtitle': subtitle.text.trim(),
+                        'cta': cta.text.trim(),
+                        'color': color,
+                        'action': action,
+                        if (action == 'link') 'link': link.text.trim(),
+                        if (start != null) 'startDate': start,
+                        if (end != null) 'endDate': end,
+                        'audience': audience,
+                        if (image != null) 'imageBase64': image,
+                      }));
+                  if (!mounted) return;
+                  setState(() => busy = false);
+                  if (ok) Navigator.pop(context, true);
+                },
+          child: const Text('Publish ad'),
         ),
       ]),
     );

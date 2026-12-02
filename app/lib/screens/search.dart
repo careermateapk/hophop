@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../i18n.dart';
@@ -11,6 +13,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'profile.dart';
 import 'ride.dart';
+import 'shell.dart';
 
 typedef Place = Map<String, dynamic>;
 
@@ -24,6 +27,18 @@ class _SearchTabState extends State<SearchTab> {
   String kind = 'city';
   Place? from;
   Place? to;
+  // Each mode keeps its own places, so Office commute starts empty.
+  final Map<String, (Place?, Place?)> _saved = {};
+
+  void _setKind(String v) {
+    if (v == kind) return;
+    setState(() {
+      _saved[kind] = (from, to);
+      kind = v;
+      from = _saved[v]?.$1;
+      to = _saved[v]?.$2;
+    });
+  }
   String date = todayYmd();
   String? ret;
   int seats = 1;
@@ -73,14 +88,61 @@ class _SearchTabState extends State<SearchTab> {
   }
 
   Future<void> _pickSeats() async {
+    var n = seats;
     final r = await showModalBottomSheet<int>(
       context: context,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(padding: const EdgeInsets.all(16), child: Text(t('How many seats?'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
-          for (var i = 1; i <= 4; i++)
-            ListTile(title: Text('$i ${t(i == 1 ? 'passenger' : 'passengers')}'), trailing: seats == i ? const Icon(Icons.check, color: C.green) : null, onTap: () => Navigator.pop(c, i)),
-        ]),
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: C.field, borderRadius: BorderRadius.circular(3)))),
+              const SizedBox(height: 14),
+              Text(t('How many passengers?'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              Text(t('Up to 8 — for 7 and 8-seater cars too'), style: const TextStyle(fontSize: 13, color: C.muted)),
+              const SizedBox(height: 18),
+              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                IconButton.outlined(
+                  iconSize: 28,
+                  style: IconButton.styleFrom(side: const BorderSide(color: C.brand, width: 2), minimumSize: const Size(56, 56)),
+                  onPressed: n > 1 ? () => set(() => n--) : null,
+                  icon: const Icon(Icons.remove, color: C.green),
+                ),
+                Column(children: [
+                  Text('$n', style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w700, height: 1.1)),
+                  Text(t(n == 1 ? 'passenger' : 'passengers'), style: const TextStyle(color: C.muted)),
+                ]),
+                IconButton.outlined(
+                  iconSize: 28,
+                  style: IconButton.styleFrom(side: const BorderSide(color: C.brand, width: 2), minimumSize: const Size(56, 56)),
+                  onPressed: n < 8 ? () => set(() => n++) : null,
+                  icon: const Icon(Icons.add, color: C.green),
+                ),
+              ]),
+              const SizedBox(height: 14),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (var i = 1; i <= 8; i++)
+                  GestureDetector(
+                    onTap: () => set(() => n = i),
+                    child: Container(
+                      width: 26,
+                      height: 26,
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      decoration: BoxDecoration(
+                        color: i <= n ? C.brand : C.mint,
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(color: i <= n ? C.brand : const Color(0xFFCDE5DA), width: 1.5),
+                      ),
+                    ),
+                  ),
+              ]),
+              const SizedBox(height: 18),
+              ElevatedButton(onPressed: () => Navigator.pop(c, n), child: Text(t('Done'))),
+            ]),
+          ),
+        ),
       ),
     );
     if (r != null) setState(() => seats = r);
@@ -173,7 +235,7 @@ class _SearchTabState extends State<SearchTab> {
                 ),
               ),
               const SizedBox(height: 14),
-              _Tabs(value: kind, onChanged: (v) => setState(() => kind = v)),
+              _Tabs(value: kind, onChanged: _setKind),
               const SizedBox(height: 14),
               Container(
                 decoration: BoxDecoration(
@@ -248,6 +310,7 @@ class _SearchTabState extends State<SearchTab> {
             ]),
           ),
         ]),
+        const _AdsCarousel(),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -264,6 +327,7 @@ class _SearchTabState extends State<SearchTab> {
                       onTap: () {
                         final r = recent[i];
                         setState(() {
+                          if (kind != r['kind']) _saved[kind] = (from, to);
                           kind = r['kind'] as String;
                           from = Map<String, dynamic>.from(r['from']);
                           to = Map<String, dynamic>.from(r['to']);
@@ -306,6 +370,139 @@ class _SearchTabState extends State<SearchTab> {
   }
 }
 
+/// Promotions from the Admin app, shown under the search card. Hidden when there are none.
+class _AdsCarousel extends StatefulWidget {
+  const _AdsCarousel();
+  @override
+  State<_AdsCarousel> createState() => _AdsCarouselState();
+}
+
+class _AdsCarouselState extends State<_AdsCarousel> {
+  List<Map<String, dynamic>> ads = [];
+  final page = PageController();
+  int at = 0;
+  Timer? timer;
+
+  static const _colors = {
+    'green': [Color(0xFF0E9F6E), Color(0xFF065F46)],
+    'orange': [Color(0xFFF59E0B), Color(0xFFB45309)],
+    'blue': [Color(0xFF3B82F6), Color(0xFF1E40AF)],
+    'purple': [Color(0xFF8B5CF6), Color(0xFF5B21B6)],
+    'dark': [Color(0xFF334155), Color(0xFF0F172A)],
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    Api.get('/ads').then((r) {
+      if (!mounted) return;
+      setState(() => ads = List<Map<String, dynamic>>.from((r['ads'] as List).map((e) => Map<String, dynamic>.from(e))));
+      if (ads.length > 1) {
+        timer = Timer.periodic(const Duration(seconds: 5), (_) {
+          if (!mounted || !page.hasClients) return;
+          page.animateToPage((at + 1) % ads.length, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+        });
+      }
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    page.dispose();
+    super.dispose();
+  }
+
+  Future<void> _tap(Map<String, dynamic> a) async {
+    Api.post('/ads/${a['id']}/tap', {}).catchError((_) => null);
+    if (a['action'] == 'offer') HomeShell.go(2);
+    if (a['action'] == 'link' && a['link'] != null) await launchUrl(Uri.parse(a['link'] as String), mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (ads.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Column(children: [
+        SizedBox(
+          height: 136,
+          child: PageView.builder(
+            controller: page,
+            itemCount: ads.length,
+            onPageChanged: (i) => setState(() => at = i),
+            itemBuilder: (c, i) {
+              final a = ads[i];
+              final g = _colors[a['color']] ?? _colors['green']!;
+              final img = a['image'] as String?;
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: GestureDetector(
+                  onTap: () => _tap(a),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: Stack(fit: StackFit.expand, children: [
+                      DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: g, begin: Alignment.topLeft, end: Alignment.bottomRight))),
+                      if (img != null) Positioned.fill(left: 120, child: AuthImage(img)),
+                      if (img != null)
+                        Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(gradient: LinearGradient(colors: [g[1], g[1].withValues(alpha: 0.85), g[1].withValues(alpha: 0)], stops: const [0, 0.45, 0.85])),
+                          ),
+                        ),
+                      Positioned(
+                        top: 10,
+                        right: 12,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.25), borderRadius: BorderRadius.circular(6)),
+                          child: const Text('Ad', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 110, 12),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(a['title'] as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700, height: 1.2)),
+                          if ((a['subtitle'] as String).isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text(a['subtitle'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
+                            ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(color: C.yellow, borderRadius: BorderRadius.circular(10)),
+                            child: Text('${a['cta'] ?? t(a['action'] == 'offer' ? 'Offer a ride' : a['action'] == 'link' ? 'Know more' : 'Find rides')} →',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.ink)),
+                          ),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        if (ads.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              for (var i = 0; i < ads.length; i++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  width: i == at ? 16 : 6,
+                  height: 6,
+                  margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                  decoration: BoxDecoration(color: i == at ? C.brand : const Color(0xFFCBD5E1), borderRadius: BorderRadius.circular(3)),
+                ),
+            ]),
+          ),
+      ]),
+    );
+  }
+}
+
 class _Bell extends StatelessWidget {
   final int count;
   const _Bell({required this.count});
@@ -337,25 +534,28 @@ class _Tabs extends StatelessWidget {
   final String value;
   final ValueChanged<String> onChanged;
   const _Tabs({required this.value, required this.onChanged});
+
   @override
   Widget build(BuildContext context) {
+    final right = value == 'commute';
     Widget tab(String v, IconData icon, String label) {
-      final on = v == value;
+      final on = value == v;
       return Expanded(
         child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: () => onChanged(v),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
+          child: SizedBox(
             height: 42,
-            decoration: BoxDecoration(
-              color: on ? Colors.white : Colors.transparent,
-              borderRadius: BorderRadius.circular(11),
-              boxShadow: on ? const [BoxShadow(color: Color(0x14000000), blurRadius: 2, offset: Offset(0, 1))] : null,
-            ),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(icon, size: 18, color: on ? C.green : C.muted),
+              Icon(icon, size: 18, color: on ? Colors.white : C.muted),
               const SizedBox(width: 6),
-              Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: on ? FontWeight.w700 : FontWeight.w400, color: on ? C.green : C.muted))),
+              Flexible(
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 220),
+                  style: TextStyle(fontFamily: 'Poppins', fontSize: 14, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? Colors.white : C.muted),
+                  child: Text(label, overflow: TextOverflow.ellipsis),
+                ),
+              ),
             ]),
           ),
         ),
@@ -364,8 +564,22 @@ class _Tabs extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: const Color(0xFFEEF2F0), borderRadius: BorderRadius.circular(14)),
-      child: Row(children: [tab('city', Icons.directions_car_outlined, t('City to city')), tab('commute', Icons.repeat_rounded, t('Office commute'))]),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: C.field)),
+      child: Stack(children: [
+        // The green pill slides between the two options.
+        Positioned.fill(
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: right ? Alignment.centerRight : Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: 0.5,
+              child: Container(decoration: BoxDecoration(color: C.green, borderRadius: BorderRadius.circular(11))),
+            ),
+          ),
+        ),
+        Row(children: [tab('city', Icons.directions_car_outlined, t('City to city')), tab('commute', Icons.repeat_rounded, t('Office commute'))]),
+      ]),
     );
   }
 }
@@ -500,6 +714,24 @@ class _PlacePickerState extends State<PlacePicker> {
     super.dispose();
   }
 
+  bool locating = false;
+  Future<void> _here() async {
+    setState(() => locating = true);
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) throw ApiError(t('Please turn on Location (GPS) and try again'));
+      var p = await Geolocator.checkPermission();
+      if (p == LocationPermission.denied) p = await Geolocator.requestPermission();
+      if (p == LocationPermission.denied || p == LocationPermission.deniedForever) throw ApiError(t('Allow location permission to use your current location'));
+      final pos = await Geolocator.getCurrentPosition(locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)));
+      final r = await Api.get('/places/reverse?lat=${pos.latitude}&lng=${pos.longitude}');
+      if (mounted) Navigator.pop(context, Map<String, dynamic>.from(r['place']));
+    } catch (e) {
+      if (mounted) toast(context, e is ApiError ? e : t('Could not get your location. Please type it'), error: true);
+    } finally {
+      if (mounted) setState(() => locating = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -517,6 +749,37 @@ class _PlacePickerState extends State<PlacePicker> {
               hintText: t('Type area, landmark or city'),
               prefixIcon: const Icon(Icons.search),
               suffixIcon: busy ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))) : null,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Material(
+            color: C.mint,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: locating ? null : _here,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: const BoxDecoration(color: C.brand, shape: BoxShape.circle),
+                    child: locating
+                        ? const Padding(padding: EdgeInsets.all(10), child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                        : const Icon(Icons.my_location_rounded, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(t('Use my current location'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: C.green)),
+                      Text(locating ? t('Finding you…') : t('Uses your phone GPS'), style: const TextStyle(fontSize: 12, color: C.muted)),
+                    ]),
+                  ),
+                ]),
+              ),
             ),
           ),
         ),

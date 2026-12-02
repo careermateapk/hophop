@@ -65,3 +65,35 @@ export async function searchPlaces(env: Env, q: string): Promise<Place[]> {
     return local;
   }
 }
+
+/** Current location → a place. Ola Maps when a key is set, otherwise OpenStreetMap. */
+export async function reversePlace(env: Env, lat: number, lng: number): Promise<Place | null> {
+  try {
+    if (env.OLA_MAPS_KEY) {
+      const u = `https://api.olamaps.io/places/v1/reverse-geocode?latlng=${lat},${lng}&api_key=${encodeURIComponent(env.OLA_MAPS_KEY)}`;
+      const r = await fetch(u, { headers: { 'X-Request-Id': crypto.randomUUID() } });
+      if (r.ok) {
+        const j = (await r.json()) as { results?: { formatted_address?: string; name?: string }[] };
+        const a = j.results?.[0]?.formatted_address;
+        if (a) {
+          const parts = a.split(',').map((x) => x.trim()).filter(Boolean);
+          return { name: j.results![0].name || parts[0], full: parts.slice(0, 4).join(', '), city: cityFrom(a) };
+        }
+      }
+    }
+    const u = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&accept-language=en&lat=${lat}&lon=${lng}`;
+    const r = await fetch(u, { headers: { 'User-Agent': 'HopHop carpool app (in-app help)' } });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { address?: Record<string, string> };
+    const ad = j.address || {};
+    const area = ad.suburb || ad.neighbourhood || ad.quarter || ad.residential || ad.road || '';
+    const rawCity = ad.city || ad.town || ad.village || ad.county || ad.state_district || '';
+    const known = CITY_LIST.find((c) => c.city.toLowerCase() === rawCity.toLowerCase() || c.city.toLowerCase().startsWith(rawCity.toLowerCase() + ' '));
+    const city = known?.city || rawCity;
+    if (!city) return null;
+    const name = area || city;
+    return { name, full: [area, city, ad.state].filter(Boolean).join(', '), city };
+  } catch {
+    return null;
+  }
+}

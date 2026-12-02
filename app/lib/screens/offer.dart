@@ -578,7 +578,7 @@ class _OfferRideScreenState extends State<OfferRideScreen> {
                     ),
                     IconButton.outlined(onPressed: seats > 1 ? () => setState(() => seats--) : null, icon: const Icon(Icons.remove)),
                     Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('$seats', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
-                    IconButton.outlined(onPressed: seats < 6 ? () => setState(() => seats++) : null, icon: const Icon(Icons.add, color: C.green)),
+                    IconButton.outlined(onPressed: seats < 8 ? () => setState(() => seats++) : null, icon: const Icon(Icons.add, color: C.green)),
                   ]),
                 ),
                 const SizedBox(height: 14),

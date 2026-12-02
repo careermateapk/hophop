@@ -1,6 +1,6 @@
 import { ensureSchema, one, many, run } from './db';
 import { signToken, verifyToken, verifyGoogle, isAdminEmail, type Claims } from './auth';
-import { searchPlaces, cityFrom } from './places';
+import { searchPlaces, reversePlace, cityFrom } from './places';
 import { legalPage } from './legal';
 import {
   type Env, HttpError, bad, forbidden, notFound, unauthorized, json, id, nowIso, todayIST, timeIST, weekday, addDays,
@@ -301,9 +301,9 @@ on('GET', '/files/:id', 'user', async (c) => {
   const f = await one(c.env, 'SELECT * FROM files WHERE id=?', c.params.id);
   if (!f) throw notFound();
   const admin = !!c.claims?.adm && isAdminEmail(c.env, c.me!.email);
-  if (f.kind !== 'photo' && f.owner_id !== c.me!.id && !admin) throw forbidden();
+  if (f.kind !== 'photo' && !f.kind.startsWith('ad_') && f.owner_id !== c.me!.id && !admin) throw forbidden();
   return new Response(b64ToBytes(f.data), {
-    headers: { 'content-type': f.mime, 'cache-control': f.kind === 'photo' ? 'private, max-age=86400' : 'no-store' },
+    headers: { 'content-type': f.mime, 'cache-control': f.kind === 'photo' || f.kind.startsWith('ad_') ? 'private, max-age=86400' : 'no-store' },
   });
 });
 
@@ -332,6 +332,82 @@ on('POST', '/users/:id/block', 'user', async (c) => {
 
 // ---------- places ----------
 on('GET', '/places', 'user', async (c) => ({ places: await searchPlaces(c.env, c.url.searchParams.get('q') || '') }));
+on('GET', '/places/reverse', 'user', async (c) => {
+  const lat = Number(c.url.searchParams.get('lat')), lng = Number(c.url.searchParams.get('lng'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw bad('Location is not valid');
+  const place = await reversePlace(c.env, lat, lng);
+  if (!place) throw bad('Could not find this location. Please type it');
+  return { place };
+});
+
+// ---------- ads (promotions shown on the Home screen) ----------
+function adView(a: U) {
+  return { id: a.id, title: a.title, subtitle: a.subtitle || '', image: fileUrl(a.image_id), action: a.action, link: a.link || null, cta: a.cta || null, color: a.color || 'green' };
+}
+on('GET', '/ads', 'user', async (c) => {
+  const today = todayIST();
+  const role = c.me!.driver_status === 'approved' ? 'drivers' : 'passengers';
+  const rows = await many(
+    c.env,
+    `SELECT * FROM ads WHERE active=1 AND (start_date IS NULL OR start_date<=?) AND (end_date IS NULL OR end_date>=?) AND audience IN ('all', ?) ORDER BY created_at DESC LIMIT 5`,
+    today, today, role,
+  );
+  if (rows.length) c.bg(run(c.env, `UPDATE ads SET views=views+1 WHERE id IN (${rows.map(() => '?').join(',')})`, ...rows.map((r) => r.id)));
+  return { ads: rows.map(adView) };
+});
+on('POST', '/ads/:id/tap', 'user', async (c) => {
+  await run(c.env, 'UPDATE ads SET taps=taps+1 WHERE id=?', c.params.id);
+  return { ok: true };
+});
+function readAd(b: any) {
+  const action = ['search', 'offer', 'link'].includes(b.action) ? b.action : 'search';
+  const link = action === 'link' ? str(b.link, 'Website link', 300) : null;
+  if (link && !/^https:\/\//i.test(link)) throw bad('Website link must start with https://');
+  const start = b.startDate ? (isDate(b.startDate) ? b.startDate : (() => { throw bad('Start date is not valid'); })()) : null;
+  const end = b.endDate ? (isDate(b.endDate) ? b.endDate : (() => { throw bad('End date is not valid'); })()) : null;
+  if (start && end && end < start) throw bad('End date is before start date');
+  return {
+    title: str(b.title, 'Title', 60),
+    subtitle: str(b.subtitle, 'Subtitle', 120, false),
+    cta: str(b.cta, 'Button text', 24, false) || null,
+    color: ['green', 'orange', 'blue', 'purple', 'dark'].includes(b.color) ? b.color : 'green',
+    action, link, start, end,
+    audience: ['all', 'passengers', 'drivers'].includes(b.audience) ? b.audience : 'all',
+  };
+}
+on('GET', '/admin/ads', 'admin', async (c) => {
+  const rows = await many(c.env, 'SELECT * FROM ads ORDER BY created_at DESC LIMIT 100');
+  const today = todayIST();
+  return {
+    ads: rows.map((a) => ({
+      ...adView(a), active: !!a.active, audience: a.audience, startDate: a.start_date, endDate: a.end_date, views: a.views || 0, taps: a.taps || 0,
+      state: !a.active ? 'paused' : a.end_date && a.end_date < today ? 'ended' : a.start_date && a.start_date > today ? 'scheduled' : 'live',
+    })),
+  };
+});
+on('POST', '/admin/ads', 'admin', async (c) => {
+  const a = readAd(c.body);
+  const aid = id('ad');
+  const img = c.body.imageBase64 ? await saveFile(c.env, 'ads', `ad_${aid}`, c.body.imageBase64) : null;
+  await run(
+    c.env,
+    'INSERT INTO ads (id,title,subtitle,cta,color,image_id,action,link,start_date,end_date,audience,active,views,taps,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,0,0,?)',
+    aid, a.title, a.subtitle, a.cta, a.color, img, a.action, a.link, a.start, a.end, a.audience, nowIso(),
+  );
+  return { id: aid };
+});
+on('POST', '/admin/ads/:id/active', 'admin', async (c) => {
+  const r = await run(c.env, 'UPDATE ads SET active=? WHERE id=?', c.body.active ? 1 : 0, c.params.id);
+  if (!r.meta.changes) throw notFound();
+  return { ok: true };
+});
+on('DELETE', '/admin/ads/:id', 'admin', async (c) => {
+  const a = await one(c.env, 'SELECT image_id FROM ads WHERE id=?', c.params.id);
+  if (!a) throw notFound();
+  await run(c.env, 'DELETE FROM ads WHERE id=?', c.params.id);
+  if (a.image_id) await run(c.env, 'DELETE FROM files WHERE id=?', a.image_id);
+  return { ok: true };
+});
 
 // ---------- ID verification (every member) ----------
 on('GET', '/id', 'user', async (c) => {
@@ -425,7 +501,7 @@ function readRideBody(b: any, me: U) {
   const time = b.time;
   if (!isTime(time)) throw bad('Please choose the time');
   const stops = Array.isArray(b.stops) ? b.stops.slice(0, 5).map((s: any) => ({ name: str(s?.name, 'Stop', 160), time: isTime(s?.time) ? s.time : null })) : [];
-  const seats = int(b.seats, 'Seats', 1, 6);
+  const seats = int(b.seats, 'Seats', 1, 8);
   const price = int(b.price, 'Price', 0, 5000);
   const ladies = bool(b.ladiesOnly);
   if (ladies && me.gender !== 'female') throw bad('Only women drivers can offer ladies-only rides');
@@ -479,7 +555,7 @@ on('GET', '/rides/search', 'user', async (c) => {
   const q = c.url.searchParams;
   const from = (q.get('from') || '').trim(), to = (q.get('to') || '').trim();
   const date = q.get('date') || todayIST();
-  const seats = Math.max(1, Math.min(6, Number(q.get('seats') || 1)));
+  const seats = Math.max(1, Math.min(8, Number(q.get('seats') || 1)));
   if (!from || !to) throw bad('Choose where from and where to');
   if (!isDate(date) || date < todayIST()) throw bad('Choose a date from today');
   const kind = q.get('kind') === 'commute' ? 'commute' : 'city';
@@ -592,7 +668,7 @@ on('POST', '/rides/:id/book', 'user', async (c) => {
   if (await blockedBetween(c.env, me.id, r.driver_id)) throw forbidden('You cannot book this ride');
   const driver = await getUser(c.env, r.driver_id);
   if (driver.blocked || driver.deleted) throw bad('This ride is no longer available');
-  const seats = int(c.body.seats ?? 1, 'Seats', 1, 6);
+  const seats = int(c.body.seats ?? 1, 'Seats', 1, 8);
   const existing = await one(c.env, `SELECT id FROM bookings WHERE ride_id=? AND trip_date=? AND passenger_id=? AND status IN ${ACTIVE}`, r.id, date, me.id);
   if (existing) throw bad('You already have a booking on this ride', 'ALREADY_BOOKED');
   if (r.seats - (await seatsTaken(c.env, r.id, date)) < seats) throw bad('Not enough seats left', 'NO_SEATS');

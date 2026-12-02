@@ -16,15 +16,44 @@ void main() {
   runApp(const HopHopApp());
 }
 
-class HopHopApp extends StatelessWidget {
+final navKey = GlobalKey<NavigatorState>();
+
+class HopHopApp extends StatefulWidget {
   const HopHopApp({super.key});
+  @override
+  State<HopHopApp> createState() => _HopHopAppState();
+}
+
+class _HopHopAppState extends State<HopHopApp> {
+  bool? _wasLoggedIn;
+
+  @override
+  void initState() {
+    super.initState();
+    Session.i.addListener(_onSession);
+  }
+
+  @override
+  void dispose() {
+    Session.i.removeListener(_onSession);
+    super.dispose();
+  }
+
+  // On login/logout close any open screens, so the new home (or login) is on top.
+  // The splash is not restarted, so the logo animation plays only once.
+  void _onSession() {
+    if (Session.i.loading) return;
+    final now = Session.i.loggedIn;
+    if (_wasLoggedIn != null && _wasLoggedIn != now) navKey.currentState?.popUntil((r) => r.isFirst);
+    _wasLoggedIn = now;
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: Session.i,
       builder: (context, _) => MaterialApp(
-        // A new navigator on login/logout, so old screens never stay on top
-        key: ValueKey(Session.i.loggedIn),
+        navigatorKey: navKey,
         title: isAdminApp ? 'HopHop Admin' : 'HopHop',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),

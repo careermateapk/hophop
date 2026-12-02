@@ -29,6 +29,28 @@ for BG in android/build.gradle.kts android/build.gradle; do
     printf '\nsubprojects {\n    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }\n}\n' >> "$BG"
   fi
 done
+# Android 12+ system splash: plain green, no icon (our own animated logo follows right after)
+mkdir -p android/app/src/main/res/values-v31 android/app/src/main/res/drawable
+cat > android/app/src/main/res/drawable/splash_blank.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#00000000"/>
+    <size android:width="1dp" android:height="1dp"/>
+</shape>
+XML
+cat > android/app/src/main/res/values-v31/styles.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowSplashScreenBackground">#087A55</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">?android:colorBackground</item>
+    </style>
+</resources>
+XML
 # App icon (logo: rider + passenger dots)
 for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
   cp "assets/icon/mipmap-$d.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
