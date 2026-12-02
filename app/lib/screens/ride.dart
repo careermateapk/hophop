@@ -125,19 +125,24 @@ class _RideDetailScreenState extends State<RideDetailScreen> {
                   onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => UserProfileScreen(userId: driver['id'] as String))),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
-                      Avatar(photo: driver['photo'] as String?, name: driver['name'] as String, size: 52),
+                      Avatar(photo: driver['photo'] as String?, name: driver['name'] as String, size: 52, verified: driver['verified']?['driver'] == true),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(driver['name'] as String, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                          Row(children: [
+                            Flexible(child: Text(driver['name'] as String, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                            if (driver['verified']?['driver'] == true) ...[const SizedBox(width: 4), const VerifiedBadge(size: 17)],
+                          ]),
                           Stars(rating: driver['rating'] as num?, count: (driver['ratingCount'] ?? 0) as int),
+                          const SizedBox(height: 3),
+                          RelBadge(driver['reliability'] as String?),
                         ]),
                       ),
                       const Icon(Icons.chevron_right, color: C.muted),
                     ]),
                     const SizedBox(height: 10),
                     Wrap(spacing: 6, runSpacing: 6, children: [
-                      if (driver['verified']?['driver'] == true) Pill(t('ID & DL verified'), icon: Icons.verified_user_outlined),
+                      if (driver['verified']?['driver'] == true) Pill(t('Verified driver'), icon: Icons.verified_rounded),
                       if (ride['instant'] == true) Pill(t('Instant booking'), icon: Icons.bolt_rounded),
                       if (ride['ladiesOnly'] == true) Pill(t('Ladies only'), icon: Icons.female_rounded, bg: const Color(0xFFFEF3C7), fg: C.amber),
                     ]),

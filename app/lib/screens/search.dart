@@ -176,12 +176,16 @@ class _SearchTabState extends State<SearchTab> {
                       if (i > 0) const Divider(),
                       _RecentRow(
                         r: recent[i],
-                        onTap: () => setState(() {
-                          kind = recent[i]['kind'] as String;
-                          from = Map<String, dynamic>.from(recent[i]['from']);
-                          to = Map<String, dynamic>.from(recent[i]['to']);
-                          seats = (recent[i]['seats'] ?? 1) as int;
-                        }),
+                        onTap: () {
+                          final r = recent[i];
+                          setState(() {
+                            kind = r['kind'] as String;
+                            from = Map<String, dynamic>.from(r['from']);
+                            to = Map<String, dynamic>.from(r['to']);
+                            seats = (r['seats'] ?? 1) as int;
+                          });
+                          _search();
+                        },
                       ),
                     ],
                   ]),
@@ -618,19 +622,20 @@ class RideCard extends StatelessWidget {
         ]),
         const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider()),
         Row(children: [
-          Avatar(photo: d['photo'] as String?, name: (d['name'] ?? '') as String, size: 40),
-          const SizedBox(width: 10),
+          Avatar(photo: d['photo'] as String?, name: (d['name'] ?? '') as String, size: 42, verified: d['verified'] == true),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Flexible(child: Text((d['name'] ?? '') as String, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
-                const SizedBox(width: 4),
-                const Icon(Icons.verified_user_rounded, size: 15, color: C.brand),
+                if (d['verified'] == true) ...[const SizedBox(width: 4), const VerifiedBadge(size: 15)],
               ]),
               Row(children: [
                 Stars(rating: d['rating'] as num?, count: (d['ratingCount'] ?? 0) as int, size: 13),
                 if (ride['car'] != null) Flexible(child: Text(' · ${ride['car']}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: C.muted))),
               ]),
+              const SizedBox(height: 3),
+              RelBadge(d['reliability'] as String?),
             ]),
           ),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [

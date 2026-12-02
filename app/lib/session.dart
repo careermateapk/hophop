@@ -50,6 +50,8 @@ class Session extends ChangeNotifier {
   }
 
   void setMe(Map<String, dynamic> u) {
+    // PUT responses don't carry reliability; keep the last known one.
+    if (u['reliability'] == null && me?['reliability'] != null) u = {...u, 'reliability': me!['reliability']};
     me = u;
     I18n.lang = (u['lang'] ?? I18n.lang) as String;
     notifyListeners();

@@ -54,6 +54,7 @@ const MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN id_type TEXT`,
   `ALTER TABLE users ADD COLUMN id_note TEXT`,
   `ALTER TABLE users ADD COLUMN id_submitted_at TEXT`,
+  `ALTER TABLE bookings ADD COLUMN cancelled_by TEXT`,
 ];
 
 let ready: Promise<void> | null = null;

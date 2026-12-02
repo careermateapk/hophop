@@ -68,14 +68,46 @@ class ProfileTab extends StatelessWidget {
             const SizedBox(width: 14),
             Expanded(
               child: Text(text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 14, color: color ?? (link ? C.green : C.ink), fontWeight: link || color != null ? FontWeight.w600 : FontWeight.w400)),
             ),
-            if (badge != null) badge,
-            if (right != null) Flexible(child: Text(right, textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, color: C.faint))),
-            if (onTap != null && chevron && !link && color == null) const Icon(Icons.chevron_right, color: C.faint, size: 20),
+            if (badge != null) Padding(padding: const EdgeInsets.only(left: 6), child: badge),
+            if (right != null) Padding(padding: const EdgeInsets.only(left: 8), child: Text(right, style: const TextStyle(fontSize: 12, color: C.faint))),
+            if (onTap != null && chevron && !link && color == null) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.chevron_right, color: C.faint, size: 20)),
           ]),
         ),
       );
+
+  static Widget _relRow(String role, Map? r, {required bool mine}) {
+    final total = (r?['total'] ?? 0) as int, cancelled = (r?['cancelled'] ?? 0) as int;
+    final lvl = (r?['level'] ?? 'new') as String;
+    final bad = lvl == 'often';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+      child: Row(children: [
+        Icon(Icons.event_busy_outlined, size: 22, color: bad ? const Color(0xFFB91C1C) : lvl == 'new' ? C.muted : C.green),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t(role == 'driver' ? 'As a driver' : 'As a passenger'), style: const TextStyle(fontSize: 14)),
+            if (mine) Text('$total ${t(role == 'driver' ? 'bookings on your rides' : 'bookings')} · $cancelled ${t('cancelled by you')}', style: const TextStyle(fontSize: 12, color: C.muted)),
+          ]),
+        ),
+        RelBadge(lvl, driver: role == 'driver'),
+      ]),
+    );
+  }
+
+  static Widget _reliability(Map? rel, {required bool mine, bool showDriver = true}) => _section(mine ? 'Your carpooling reliability' : 'Reliability', [
+        _relRow('passenger', rel?['passenger'] as Map?, mine: mine),
+        if (showDriver) _relRow('driver', rel?['driver'] as Map?, mine: mine),
+        if (mine)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Text(t('Other members see this too. Cancel less and your badge improves.'), style: const TextStyle(fontSize: 12, color: C.muted)),
+          ),
+      ]);
 
   static Widget _ic(IconData i, {Color c = C.muted}) => Icon(i, size: 22, color: c);
   static Widget get _plus => Container(
@@ -91,7 +123,6 @@ class ProfileTab extends StatelessWidget {
         child: const Icon(Icons.check, size: 14, color: Colors.white),
       );
   static Widget _badge(String s, {bool warn = true}) => Container(
-        margin: const EdgeInsets.only(left: 6),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(color: warn ? C.amberBg : C.mint, borderRadius: BorderRadius.circular(8)),
         child: Text(t(s), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: warn ? C.amber : C.green)),
@@ -135,9 +166,10 @@ class ProfileTab extends StatelessWidget {
               GestureDetector(
                 onTap: () => _changePhoto(context),
                 child: Stack(clipBehavior: Clip.none, children: [
-                  Avatar(photo: me['photo'] as String?, name: (me['name'] ?? '') as String, size: 72),
+                  Avatar(photo: me['photo'] as String?, name: (me['name'] ?? '') as String, size: 72, verified: driver == 'approved'),
                   Positioned(
-                    right: -2,
+                    left: driver == 'approved' ? -2 : null,
+                    right: driver == 'approved' ? null : -2,
                     bottom: -2,
                     child: Container(
                       width: 26,
@@ -156,8 +188,9 @@ class ProfileTab extends StatelessWidget {
                     const Icon(Icons.star_rounded, size: 16, color: Color(0xFFF59E0B)),
                     const SizedBox(width: 3),
                     Text(me['rating'] != null ? '${me['rating']} · ${me['ratingCount']} ${t('ratings')}' : t('New member'), style: const TextStyle(fontSize: 13, color: C.muted)),
-                    if (me['verified']?['id'] == true) ...[const SizedBox(width: 6), const Icon(Icons.verified_rounded, size: 16, color: C.green)],
                   ]),
+                  const SizedBox(height: 2),
+                  Text('${t('See your public profile')} ›', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: C.green)),
                 ]),
               ),
               const Icon(Icons.chevron_right, color: C.faint),
@@ -202,9 +235,10 @@ class ProfileTab extends StatelessWidget {
             link: idStatus != 'approved',
             badge: idStatus == 'pending' ? _badge('In review') : idStatus == 'rejected' ? _badge('Try again') : null,
           ),
-          _line(_tick, (me['email'] ?? '') as String, null, right: t('Verified by Google')),
+          _line(_tick, (me['email'] ?? '') as String, null, right: 'Google ✓'),
           if (me['phone'] != null) _line(_tick, '+91 ${me['phone']}', null),
         ]),
+        _reliability(me['reliability'] as Map?, mine: true),
         _section('About you', [
           _line(bio.isEmpty ? _plus : _ic(Icons.format_quote_rounded), bio.isEmpty ? t('Add a mini bio') : bio, () => _open(context, const BioScreen()), link: bio.isEmpty),
           _line(hasPrefs ? _ic(Icons.tune_rounded) : _plus, t('Edit travel preferences'), () => _open(context, const TravelPrefsScreen()), link: true),
@@ -228,7 +262,8 @@ class ProfileTab extends StatelessWidget {
     final status = Session.i.driverStatus;
     return ListView(padding: const EdgeInsets.only(bottom: 130), children: [
       _section(null, [
-        _line(_ic(Icons.star_outline_rounded), t('Ratings & reviews'), () => _open(context, UserProfileScreen(userId: me['id'] as String))),
+        _line(_ic(Icons.star_outline_rounded), t('Ratings & reviews'),
+            () => _open(context, status == 'approved' ? UserProfileScreen(userId: me['id'] as String, reviewsOnly: true) : const OfferEntry())),
         _line(_ic(Icons.contact_phone_outlined), t('Emergency contacts'), () => _open(context, const EmergencyContactsScreen()), right: '${(me['emergency'] as List? ?? []).length}'),
         _line(_ic(Icons.directions_car_outlined), status == 'approved' ? t('My driver details') : t('Become a driver'), () => _open(context, const OfferEntry()),
             badge: status == 'pending' ? _badge('In review') : status == 'approved' ? _badge('Verified', warn: false) : null),
@@ -770,13 +805,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 /// Another person's public profile with reviews.
 class UserProfileScreen extends StatelessWidget {
   final String userId;
-  const UserProfileScreen({super.key, required this.userId});
+  /// Open straight at the reviews (Account → Ratings & reviews).
+  final bool reviewsOnly;
+  const UserProfileScreen({super.key, required this.userId, this.reviewsOnly = false});
   @override
   Widget build(BuildContext context) {
     final mine = userId == Session.i.me?['id'];
     return Scaffold(
       appBar: AppBar(
-        title: Text(t(mine ? 'My reviews' : 'Profile')),
+        title: Text(t(reviewsOnly ? 'Ratings & reviews' : mine ? 'Your public profile' : 'Profile')),
         actions: [
           if (!mine)
             PopupMenuButton<String>(
@@ -795,34 +832,9 @@ class UserProfileScreen extends StatelessWidget {
         builder: (context, d, reload) {
           final u = Map<String, dynamic>.from(d['user']);
           final reviews = List<Map>.from(d['reviews'] ?? []);
-          return ListView(padding: const EdgeInsets.all(16), children: [
-            CardBox(
-              child: Column(children: [
-                Avatar(photo: u['photo'] as String?, name: u['name'] as String, size: 84),
-                const SizedBox(height: 8),
-                Text(u['name'] as String, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                Stars(rating: u['rating'] as num?, count: (u['ratingCount'] ?? 0) as int),
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
-                  if (u['verified']?['id'] == true) Pill(t('Verified ID'), icon: Icons.verified_rounded),
-                  if (u['verified']?['driver'] == true) Pill(t('Verified driver'), icon: Icons.directions_car_outlined),
-                  if (u['verified']?['phone'] == true) Pill(t('Mobile added'), icon: Icons.phone_outlined),
-                ]),
-                if ((u['bio'] ?? '').toString().isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text('“${u['bio']}”', textAlign: TextAlign.center, style: const TextStyle(color: C.muted, fontStyle: FontStyle.italic)),
-                ],
-                if (u['prefs'] is Map && (u['prefs'] as Map).isNotEmpty) ...[const SizedBox(height: 10), PrefsChips(u['prefs'] as Map)],
-                if (d['car'] != null) ...[const SizedBox(height: 8), Text('${d['car']['model']} · ${d['car']['color']}', style: const TextStyle(color: C.muted))],
-                const SizedBox(height: 12),
-                Row(children: [
-                  _stat('${d['ridesGiven']}', t('Rides given')),
-                  _stat('${d['ridesTaken']}', t('Rides taken')),
-                  _stat('${u['memberSince']}', t('Member since')),
-                ]),
-              ]),
-            ),
-            const SizedBox(height: 12),
+          final isDriver = u['verified']?['driver'] == true;
+          final rel = d['reliability'] as Map?;
+          final reviewList = [
             SectionTitle('${t('Reviews')} (${reviews.length})'),
             if (reviews.isEmpty) CardBox(child: Text(t('No reviews yet'), style: const TextStyle(color: C.muted))),
             for (final r in reviews)
@@ -846,6 +858,72 @@ class UserProfileScreen extends StatelessWidget {
                   ]),
                 ),
               ),
+          ];
+          if (reviewsOnly) {
+            return ListView(padding: const EdgeInsets.all(16), children: [
+              CardBox(
+                child: Row(children: [
+                  const Icon(Icons.star_rounded, color: Color(0xFFF59E0B), size: 36),
+                  const SizedBox(width: 10),
+                  Text(u['rating'] != null ? '${u['rating']}' : '–', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+                  const SizedBox(width: 8),
+                  Text('${u['ratingCount'] ?? 0} ${t('ratings')}', style: const TextStyle(color: C.muted)),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              ...reviewList,
+            ]);
+          }
+          return ListView(padding: EdgeInsets.zero, children: [
+            if (mine)
+              Container(
+                color: C.amberBg,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                child: Text(t('This is how other members see you'), style: const TextStyle(color: C.amber, fontSize: 13)),
+              ),
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+              child: Column(children: [
+                Avatar(photo: u['photo'] as String?, name: u['name'] as String, size: 88, verified: isDriver),
+                const SizedBox(height: 10),
+                Text(u['name'] as String, textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
+                Stars(rating: u['rating'] as num?, count: (u['ratingCount'] ?? 0) as int),
+                const SizedBox(height: 10),
+                Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
+                  if (isDriver)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: C.mint, borderRadius: BorderRadius.circular(20)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const VerifiedBadge(size: 15),
+                        const SizedBox(width: 4),
+                        Text(t('Verified driver'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.green)),
+                      ]),
+                    ),
+                  if (u['verified']?['id'] == true && !isDriver) Pill(t('Verified ID'), icon: Icons.verified_rounded),
+                  if (u['verified']?['phone'] == true) Pill(t('Mobile added'), icon: Icons.phone_outlined, bg: const Color(0xFFF1F5F4), fg: C.muted),
+                ]),
+                if ((u['bio'] ?? '').toString().isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text('“${u['bio']}”', textAlign: TextAlign.center, style: const TextStyle(color: C.muted, fontStyle: FontStyle.italic)),
+                ],
+                if (u['prefs'] is Map && (u['prefs'] as Map).isNotEmpty) ...[const SizedBox(height: 10), PrefsChips(u['prefs'] as Map)],
+                const SizedBox(height: 14),
+                Row(children: [
+                  _stat('${d['ridesGiven']}', t('Rides given')),
+                  _stat('${d['ridesTaken']}', t('Rides taken')),
+                  _stat('${u['memberSince']}', t('Member since')),
+                ]),
+              ]),
+            ),
+            ProfileTab._reliability(rel, mine: false, showDriver: isDriver || ((rel?['driver']?['total'] ?? 0) as int) > 0),
+            if (d['car'] != null)
+              ProfileTab._section('Vehicle', [
+                ProfileTab._line(const Icon(Icons.directions_car_outlined, color: C.muted, size: 22), '${d['car']['model']} · ${d['car']['color']}', null),
+              ]),
+            if (isDriver) Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 24), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: reviewList)),
+            const SizedBox(height: 24),
           ]);
         },
       ),

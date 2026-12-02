@@ -173,4 +173,11 @@ const Map<String, String> _hi = {
   'Add an emergency contact': 'इमरजेंसी कॉन्टैक्ट जोड़ें', 'In trouble, they get your live location.': 'मुश्किल में इन्हें आपकी लाइव लोकेशन जाएगी।',
   'Choose from phone contacts': 'फ़ोन के कॉन्टैक्ट से चुनें', 'or type it': 'या ख़ुद लिखें', 'Relation': 'रिश्ता', 'Save contact': 'कॉन्टैक्ट सेव करें', 'more': 'और',
   'Mother': 'माँ', 'Father': 'पापा', 'Brother': 'भाई', 'Sister': 'बहन', 'Spouse': 'पति/पत्नी', 'Friend': 'दोस्त',
+  'Never cancels': 'कभी कैंसिल नहीं करते', 'Rarely cancels': 'बहुत कम कैंसिल करते हैं', 'Sometimes cancels': 'कभी-कभी कैंसिल करते हैं',
+  'Often cancels rides': 'अक्सर राइड कैंसिल करते हैं', 'Often cancels bookings': 'अक्सर बुकिंग कैंसिल करते हैं', 'Not enough rides yet': 'अभी कम राइड हैं',
+  'Your carpooling reliability': 'आपकी कारपूलिंग भरोसेमंदी', 'Reliability': 'भरोसेमंदी', 'As a driver': 'ड्राइवर के रूप में', 'As a passenger': 'पैसेंजर के रूप में',
+  'bookings on your rides': 'आपकी राइड पर बुकिंग', 'bookings': 'बुकिंग', 'cancelled by you': 'आपने कैंसिल कीं',
+  'Other members see this too. Cancel less and your badge improves.': 'यह दूसरे सदस्यों को भी दिखता है। कम कैंसिल करेंगे तो बैज सुधरेगा।',
+  'See your public profile': 'अपनी पब्लिक प्रोफ़ाइल देखें', 'Your public profile': 'आपकी पब्लिक प्रोफ़ाइल', 'This is how other members see you': 'दूसरे सदस्य आपको ऐसे देखते हैं',
+  'Vehicle': 'गाड़ी',
 };

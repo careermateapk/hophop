@@ -142,6 +142,26 @@ function rideView(r: U, extra: U = {}): U {
     ...extra,
   };
 }
+// Reliability: how often someone cancels, counting only the cancellations they made themselves.
+function relLevel(total: number, cancelled: number) {
+  if (total < 3) return 'new';
+  const r = cancelled / total;
+  return cancelled === 0 ? 'never' : r < 0.1 ? 'rarely' : r <= 0.25 ? 'sometimes' : 'often';
+}
+async function reliability(env: Env, uid: string) {
+  const s = await one<{ pt: number; pc: number; dt: number; dc: number }>(
+    env,
+    `SELECT
+      COALESCE(SUM(CASE WHEN passenger_id=?1 AND status IN ('confirmed','cancelled') THEN 1 ELSE 0 END),0) AS pt,
+      COALESCE(SUM(CASE WHEN passenger_id=?1 AND status='cancelled' AND cancelled_by=?1 THEN 1 ELSE 0 END),0) AS pc,
+      COALESCE(SUM(CASE WHEN driver_id=?1 AND status IN ('confirmed','cancelled') THEN 1 ELSE 0 END),0) AS dt,
+      COALESCE(SUM(CASE WHEN driver_id=?1 AND status='cancelled' AND cancelled_by=?1 THEN 1 ELSE 0 END),0) AS dc
+     FROM bookings WHERE passenger_id=?1 OR driver_id=?1`,
+    uid,
+  );
+  const pt = s?.pt || 0, pc = s?.pc || 0, dt = s?.dt || 0, dc = s?.dc || 0;
+  return { passenger: { total: pt, cancelled: pc, level: relLevel(pt, pc) }, driver: { total: dt, cancelled: dc, level: relLevel(dt, dc) } };
+}
 async function getRide(env: Env, rid: string) {
   const r = await one(env, 'SELECT * FROM rides WHERE id=?', rid);
   if (!r) throw notFound('Ride not found');
@@ -197,7 +217,7 @@ on('POST', '/auth/google', 'none', async (c) => {
 // ---------- me ----------
 on('GET', '/me', 'user', async (c) => {
   const unread = await one<{ n: number }>(c.env, 'SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read=0', c.me!.id);
-  return { user: meView(c.me!, c.env), unread: unread?.n || 0 };
+  return { user: { ...meView(c.me!, c.env), reliability: await reliability(c.env, c.me!.id) }, unread: unread?.n || 0 };
 });
 on('PUT', '/me', 'user', async (c) => {
   const b = c.body, me = c.me!;
@@ -296,6 +316,7 @@ on('GET', '/users/:id', 'user', async (c) => {
   const car = u.driver_status === 'approved' ? await one(c.env, 'SELECT car_model, car_color FROM driver_docs WHERE user_id=?', u.id) : null;
   return {
     user: publicUser(u),
+    reliability: await reliability(c.env, u.id),
     ridesGiven: given?.n || 0,
     ridesTaken: taken?.n || 0,
     car: car ? { model: car.car_model, color: car.car_color } : null,
@@ -465,7 +486,7 @@ on('GET', '/rides/search', 'user', async (c) => {
   const wd = weekday(date);
   const rows = await many(
     c.env,
-    `SELECT r.*, u.name AS d_name, u.photo_id AS d_photo, u.rating_sum AS d_rs, u.rating_count AS d_rc, u.gender AS d_gender, d.car_model, d.car_color
+    `SELECT r.*, u.name AS d_name, u.photo_id AS d_photo, u.rating_sum AS d_rs, u.rating_count AS d_rc, u.gender AS d_gender, u.driver_status AS d_status, d.car_model, d.car_color
      FROM rides r JOIN users u ON u.id=r.driver_id LEFT JOIN driver_docs d ON d.user_id=r.driver_id
      WHERE r.status='active' AND r.kind=? AND lower(r.from_city)=lower(?) AND lower(r.to_city)=lower(?) AND u.blocked=0 AND r.driver_id<>?
      AND ((r.kind='city' AND r.date=?) OR (r.kind='commute' AND r.start_date<=? AND (r.end_date IS NULL OR r.end_date>=?) AND substr(r.days, ?, 1)='1'))
@@ -475,6 +496,17 @@ on('GET', '/rides/search', 'user', async (c) => {
   );
   const taken = await many<{ ride_id: string; n: number }>(c.env, `SELECT ride_id, SUM(seats) AS n FROM bookings WHERE trip_date=? AND status IN ${ACTIVE} GROUP BY ride_id`, date);
   const takenBy = new Map(taken.map((t) => [t.ride_id, t.n]));
+  const driverIds = [...new Set(rows.map((r) => r.driver_id as string))];
+  const relBy = new Map<string, string>();
+  if (driverIds.length) {
+    const st = await many<{ driver_id: string; t: number; c: number }>(
+      c.env,
+      `SELECT driver_id, SUM(CASE WHEN status IN ('confirmed','cancelled') THEN 1 ELSE 0 END) AS t, SUM(CASE WHEN status='cancelled' AND cancelled_by=driver_id THEN 1 ELSE 0 END) AS c
+       FROM bookings WHERE driver_id IN (${driverIds.map(() => '?').join(',')}) GROUP BY driver_id`,
+      ...driverIds,
+    );
+    for (const x of st) relBy.set(x.driver_id, relLevel(x.t || 0, x.c || 0));
+  }
   let list = rows
     .filter((r) => !hasDeparted(r, date))
     .map((r) => {
@@ -482,7 +514,7 @@ on('GET', '/rides/search', 'user', async (c) => {
       return rideView(r, {
         date,
         seatsLeft: left,
-        driver: { id: r.driver_id, name: firstName(r.d_name), photo: fileUrl(r.d_photo), rating: r.d_rc ? Math.round((r.d_rs / r.d_rc) * 10) / 10 : null, ratingCount: r.d_rc || 0 },
+        driver: { id: r.driver_id, name: firstName(r.d_name), photo: fileUrl(r.d_photo), rating: r.d_rc ? Math.round((r.d_rs / r.d_rc) * 10) / 10 : null, ratingCount: r.d_rc || 0, verified: r.d_status === 'approved', reliability: relBy.get(r.driver_id) || 'new' },
         car: r.car_model ? `${r.car_model}` : null,
       });
     })
@@ -515,7 +547,7 @@ on('GET', '/rides/:id', 'user', async (c) => {
       departed: hasDeparted(r, date),
       nextDates: rideDates(r, todayIST(), 14),
     }),
-    driver: { ...publicUser(driver), phone: isDriver || confirmedMe ? driver.phone : null },
+    driver: { ...publicUser(driver), phone: isDriver || confirmedMe ? driver.phone : null, reliability: (await reliability(c.env, driver.id)).driver.level },
     car: docs ? { model: docs.car_model, color: docs.car_color, number: isDriver || confirmedMe ? docs.car_number : maskPlate(docs.car_number) } : null,
     passengers: passengers
       .filter((p) => isDriver || p.status === 'confirmed')
@@ -540,7 +572,7 @@ on('DELETE', '/rides/:id', 'user', async (c) => {
   await run(c.env, "UPDATE rides SET status='cancelled' WHERE id=?", r.id);
   const bs = await many(c.env, `SELECT * FROM bookings WHERE ride_id=? AND trip_date>=? AND status IN ${ACTIVE}`, r.id, todayIST());
   for (const b of bs) {
-    await run(c.env, "UPDATE bookings SET status='cancelled', updated_at=? WHERE id=?", nowIso(), b.id);
+    await run(c.env, "UPDATE bookings SET status='cancelled', cancelled_by=?, updated_at=? WHERE id=?", c.me!.id, nowIso(), b.id);
     await notify(c.env, b.passenger_id, 'Ride cancelled by driver', `${r.from_city} → ${r.to_city} on ${b.trip_date} was cancelled. Please book another ride.`, 'trips');
   }
   return { ok: true, cancelledBookings: bs.length };
@@ -627,7 +659,7 @@ on('POST', '/bookings/:id/cancel', 'user', async (c) => {
   if (!['pending', 'confirmed'].includes(b.status)) throw bad('This booking is already closed');
   const r = await getRide(c.env, b.ride_id);
   if (hasDeparted(r, b.trip_date)) throw bad('The ride has already left');
-  await run(c.env, "UPDATE bookings SET status='cancelled', updated_at=? WHERE id=?", nowIso(), b.id);
+  await run(c.env, "UPDATE bookings SET status='cancelled', cancelled_by=?, updated_at=? WHERE id=?", c.me!.id, nowIso(), b.id);
   const byDriver = b.driver_id === c.me!.id;
   await notify(
     c.env, byDriver ? b.passenger_id : b.driver_id, 'Booking cancelled',

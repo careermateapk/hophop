@@ -187,6 +187,11 @@ await ok('POST', `/admin/ids/${B.user.id}/approve`, ADM.token);
 const bu = await ok('GET', '/users/' + B.user.id, A.token).catch(() => ok('GET', '/users/' + B.user.id, W.token));
 assert.equal(bu.user.verified.id, true);
 
+// reliability
+const relMe = (await ok('GET', '/me', B.token)).user.reliability;
+assert.ok(relMe.passenger && relMe.driver && typeof relMe.passenger.level === 'string');
+assert.ok((await ok('GET', '/users/' + A.user.id, W.token)).reliability.driver);
+
 // driver cancels ride → passengers told; block; delete account
 await ok('POST', `/rides/${lr.ids[0]}/book`, ADM.token, { date: plus(2), seats: 1 }).catch(() => null);
 await ok('DELETE', `/rides/${commute.ids[0]}`, A.token);

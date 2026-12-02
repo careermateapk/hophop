@@ -114,7 +114,9 @@ class Avatar extends StatelessWidget {
   final String? photo;
   final String name;
   final double size;
-  const Avatar({super.key, this.photo, required this.name, this.size = 44});
+  /// Shows the green verified badge (driver with all documents approved).
+  final bool verified;
+  const Avatar({super.key, this.photo, required this.name, this.size = 44, this.verified = false});
   static const _colors = [
     [Color(0xFFDBEAFE), Color(0xFF1E3A8A)],
     [Color(0xFFFCE7F3), Color(0xFF9D174D)],
@@ -124,6 +126,28 @@ class Avatar extends StatelessWidget {
   ];
   @override
   Widget build(BuildContext context) {
+    final pic = _pic();
+    if (!verified) return pic;
+    final b = (size * 0.38).clamp(16.0, 30.0);
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(clipBehavior: Clip.none, children: [
+        pic,
+        Positioned(
+          right: -b * 0.12,
+          bottom: -b * 0.12,
+          child: Container(
+            padding: const EdgeInsets.all(1.5),
+            decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+            child: VerifiedBadge(size: b),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _pic() {
     final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     final init = parts.isEmpty ? '?' : (parts.first[0] + (parts.length > 1 ? parts.last[0] : '')).toUpperCase();
     final c = _colors[name.hashCode.abs() % _colors.length];
@@ -144,6 +168,73 @@ class Avatar extends StatelessWidget {
         fit: BoxFit.cover,
         errorBuilder: (_, __, ___) => fallback,
       ),
+    );
+  }
+}
+
+/// Green scalloped "verified" seal with a white tick.
+class VerifiedBadge extends StatelessWidget {
+  final double size;
+  const VerifiedBadge({super.key, this.size = 18});
+  @override
+  Widget build(BuildContext context) => Semantics(label: t('Verified'), child: CustomPaint(size: Size.square(size), painter: _SealPainter()));
+}
+
+class _SealPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size s) {
+    final c = Offset(s.width / 2, s.height / 2);
+    final r = s.width / 2;
+    final path = Path();
+    for (var i = 0; i <= 240; i++) {
+      final a = 2 * math.pi * i / 240;
+      final rr = r * (0.88 + 0.1 * math.cos(8 * a));
+      final p = Offset(c.dx + rr * math.sin(a), c.dy - rr * math.cos(a));
+      i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
+    }
+    path.close();
+    canvas.drawPath(path, Paint()..color = C.brand);
+    final tick = Path()
+      ..moveTo(s.width * 0.30, s.height * 0.51)
+      ..lineTo(s.width * 0.44, s.height * 0.64)
+      ..lineTo(s.width * 0.70, s.height * 0.37);
+    canvas.drawPath(
+      tick,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = s.width * 0.11
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SealPainter old) => false;
+}
+
+/// "Never cancels" / "Often cancels" chip. level: new, never, rarely, sometimes, often.
+class RelBadge extends StatelessWidget {
+  final String? level;
+  final bool driver;
+  const RelBadge(this.level, {super.key, this.driver = true});
+  @override
+  Widget build(BuildContext context) {
+    final l = level ?? 'new';
+    final (String text, Color bg, Color fg) = switch (l) {
+      'never' => ('Never cancels', C.mint, C.green),
+      'rarely' => ('Rarely cancels', C.mint, C.green),
+      'sometimes' => ('Sometimes cancels', C.amberBg, C.amber),
+      'often' => (driver ? 'Often cancels rides' : 'Often cancels bookings', const Color(0xFFFEF2F2), const Color(0xFFB91C1C)),
+      _ => ('Not enough rides yet', const Color(0xFFF1F5F4), C.muted),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (l == 'often') ...[Icon(Icons.warning_amber_rounded, size: 13, color: fg), const SizedBox(width: 3)],
+        Text(t(text), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+      ]),
     );
   }
 }
