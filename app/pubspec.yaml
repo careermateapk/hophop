@@ -17,6 +17,8 @@ dependencies:
   url_launcher: ^6.3.0
   share_plus: ^10.1.4
   geolocator: ^13.0.2
+  camera: '>=0.11.0 <1.0.0'
+  flutter_native_contact_picker: '>=0.0.11 <1.0.0'
 
 dev_dependencies:
   flutter_test:

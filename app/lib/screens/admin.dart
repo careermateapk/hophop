@@ -16,7 +16,7 @@ class _AdminHomeState extends State<AdminHome> {
   int tab = 0;
   @override
   Widget build(BuildContext context) {
-    final pages = [_Dashboard(onGo: (i) => setState(() => tab = i)), const _Drivers(), const _Reports(), const _Users(), const _SupportThreads()];
+    final pages = [_Dashboard(onGo: (i) => setState(() => tab = i)), const _Verify(), const _Reports(), const _Users(), const _SupportThreads()];
     return Scaffold(
       body: IndexedStack(index: tab, children: pages),
       bottomNavigationBar: NavigationBar(
@@ -25,7 +25,7 @@ class _AdminHomeState extends State<AdminHome> {
         indicatorColor: C.yellow,
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Dashboard'),
-          NavigationDestination(icon: Icon(Icons.verified_user_outlined), label: 'Drivers'),
+          NavigationDestination(icon: Icon(Icons.verified_user_outlined), label: 'Verify'),
           NavigationDestination(icon: Icon(Icons.flag_outlined), label: 'Reports'),
           NavigationDestination(icon: Icon(Icons.people_outline), label: 'Users'),
           NavigationDestination(icon: Icon(Icons.support_agent), label: 'Support'),
@@ -90,6 +90,12 @@ class _DashboardState extends State<_Dashboard> {
             ]),
             const SizedBox(height: 12),
             Row(children: [
+              stat('${s['pendingIds'] ?? 0}', 'IDs to verify', c: const Color(0xFFB45309), bg: C.amberBg, onTap: () => widget.onGo(1)),
+              const SizedBox(width: 12),
+              const Expanded(child: SizedBox()),
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
               stat('${s['openReports']}', 'Open reports', c: C.red, onTap: () => widget.onGo(2)),
               const SizedBox(width: 12),
               stat('${s['supportWaiting']}', 'Support waiting', onTap: () => widget.onGo(4)),
@@ -107,6 +113,174 @@ class _DashboardState extends State<_Dashboard> {
   }
 }
 
+/// Verify tab: driver documents and member ID checks.
+class _Verify extends StatelessWidget {
+  const _Verify();
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: _bar('Verify'),
+        body: const Column(children: [
+          Material(
+            color: C.ink,
+            child: TabBar(
+              labelColor: C.yellow,
+              unselectedLabelColor: Colors.white70,
+              indicatorColor: C.yellow,
+              tabs: [Tab(text: 'Drivers'), Tab(text: 'Member IDs')],
+            ),
+          ),
+          Expanded(child: TabBarView(children: [_Drivers(), _Ids()])),
+        ]),
+      ),
+    );
+  }
+}
+
+class _Ids extends StatefulWidget {
+  const _Ids();
+  @override
+  State<_Ids> createState() => _IdsState();
+}
+
+class _IdsState extends State<_Ids> {
+  String status = 'pending';
+  Key k = UniqueKey();
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: Wrap(spacing: 8, children: [
+          for (final s in ['pending', 'approved', 'rejected'])
+            SelectChip(s[0].toUpperCase() + s.substring(1), on: status == s, onTap: () => setState(() {
+                  status = s;
+                  k = UniqueKey();
+                })),
+        ]),
+      ),
+      Expanded(
+        child: Loader<List>(
+          key: k,
+          load: () async => (await Api.get('/admin/ids?status=$status'))['members'] as List,
+          builder: (context, list, reload) {
+            if (list.isEmpty) return const EmptyView(icon: Icons.badge_outlined, title: 'Nothing here');
+            return RefreshIndicator(
+              onRefresh: reload,
+              child: ListView.separated(
+                itemCount: list.length,
+                separatorBuilder: (_, __) => const Divider(indent: 72),
+                itemBuilder: (c, i) {
+                  final d = list[i];
+                  return ListTile(
+                    leading: Avatar(photo: d['photo'] as String?, name: (d['name'] ?? '') as String),
+                    title: Text((d['name'] ?? '') as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text('${(d['type'] ?? '').toString().toUpperCase()} · ${d['phone'] ?? ''}\nSent ${timeAgo((d['submittedAt'] ?? '') as String)}'),
+                    isThreeLine: true,
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await Navigator.push(context, MaterialPageRoute(builder: (_) => _IdReview(userId: d['id'] as String)));
+                      setState(() => k = UniqueKey());
+                    },
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    ]);
+  }
+}
+
+class _IdReview extends StatelessWidget {
+  final String userId;
+  const _IdReview({required this.userId});
+  @override
+  Widget build(BuildContext context) {
+    return Loader<Map<String, dynamic>>(
+      load: () async => Map<String, dynamic>.from(await Api.get('/admin/ids/$userId')),
+      builder: (context, d, reload) {
+        final u = Map<String, dynamic>.from(d['user']);
+        final files = Map<String, dynamic>.from(d['files'] ?? {});
+        final status = (u['status'] ?? 'none') as String;
+        Widget img(String key, String label) => files[key] == null
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  GestureDetector(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _Zoom(url: files[key] as String, title: label))),
+                    child: ClipRRect(borderRadius: BorderRadius.circular(12), child: AuthImage(files[key] as String, height: 200)),
+                  ),
+                ]),
+              );
+        return Scaffold(
+          appBar: AppBar(title: const Text('Verify member ID')),
+          body: ListView(padding: const EdgeInsets.all(16), children: [
+            CardBox(
+              child: Row(children: [
+                Avatar(photo: u['photo'] as String?, name: (u['name'] ?? '') as String, size: 60),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text((u['name'] ?? '') as String, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Text('+91 ${u['phone'] ?? ''}', style: const TextStyle(color: C.muted)),
+                    Text('${u['email'] ?? ''}', style: const TextStyle(fontSize: 12, color: C.muted)),
+                    Text('${u['gender'] ?? ''} · age ${u['age'] ?? '-'} · ${(u['type'] ?? '').toString().toUpperCase()} · $status', style: const TextStyle(fontSize: 12, color: C.muted)),
+                  ]),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            const InfoBox('Check: name and age match the profile · selfie face matches the ID photo and profile photo · photo is clear and not edited.', icon: Icons.checklist),
+            const SizedBox(height: 12),
+            img('id_front', 'ID front'),
+            img('id_back', 'ID back'),
+            img('id_selfie', 'Selfie'),
+          ]),
+          bottomNavigationBar: status != 'pending'
+              ? null
+              : SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: Row(children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(foregroundColor: C.red, side: const BorderSide(color: Color(0xFFFCA5A5), width: 1.5)),
+                          onPressed: () async {
+                            final note = await askText(context, 'Reject', hint: 'e.g. Photo is blurry, please take it again');
+                            if (note == null || !context.mounted) return;
+                            if (await act(context, () => Api.post('/admin/ids/$userId/reject', {'note': note})) && context.mounted) Navigator.pop(context);
+                          },
+                          child: const Text('Reject'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: () async {
+                            if (!await confirm(context, 'Approve ID?', 'The member gets the Verified ID badge.', ok: 'Approve')) return;
+                            if (!context.mounted) return;
+                            if (await act(context, () => Api.post('/admin/ids/$userId/approve')) && context.mounted) Navigator.pop(context);
+                          },
+                          icon: const Icon(Icons.check),
+                          label: const Text('Approve'),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+        );
+      },
+    );
+  }
+}
+
 class _Drivers extends StatefulWidget {
   const _Drivers();
   @override
@@ -119,7 +293,6 @@ class _DriversState extends State<_Drivers> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: _bar('Drivers'),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),

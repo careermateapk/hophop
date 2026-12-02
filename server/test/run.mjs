@@ -160,6 +160,33 @@ await fail(403, 'POST', `/rides/${lr.ids[0]}/book`, B.token, { date: plus(2), se
 s = await ok('GET', `/rides/search?from=Lucknow&to=Kanpur&date=${plus(2)}`, B.token);
 assert.equal(s.rides.length, 0, 'ladies-only hidden from men');
 
+// bio, travel preferences, emergency relation
+let me2 = await ok('PUT', '/me', B.token, { bio: 'Office goer, Lucknow', prefs: { chat: 'some', music: 'all', smoking: 'no', pets: 'bad' }, emergency: [{ name: 'Mummy', phone: '9876543210', relation: 'Maa' }] });
+assert.equal(me2.user.bio, 'Office goer, Lucknow');
+assert.equal(me2.user.prefs.chat, 'some');
+assert.equal(me2.user.prefs.pets, undefined);
+assert.equal(me2.user.emergency[0].relation, 'Maa');
+
+// ID verification for every member
+assert.equal(me2.user.idStatus, 'none');
+await fail(400, 'POST', '/id/submit', B.token, { type: 'aadhaar', consent: true });
+await ok('PUT', '/id/files/id_front', B.token, { base64: PNG });
+await ok('PUT', '/id/files/id_back', B.token, { base64: PNG });
+await ok('PUT', '/id/files/id_selfie', B.token, { base64: PNG });
+await fail(400, 'PUT', '/id/files/other', B.token, { base64: PNG });
+await ok('POST', '/id/submit', B.token, { type: 'aadhaar', consent: true });
+assert.equal((await ok('GET', '/me', B.token)).user.idStatus, 'pending');
+assert.ok((await ok('GET', '/driver', B.token)).files.includes('aadhaar_front'), 'ID photo reused for driver docs');
+assert.equal((await ok('GET', '/admin/stats', ADM.token)).pendingIds, 1);
+const il = await ok('GET', '/admin/ids', ADM.token);
+assert.equal(il.members.length, 1);
+const idd = await ok('GET', '/admin/ids/' + B.user.id, ADM.token);
+assert.ok(idd.files.id_selfie);
+await fail(403, 'GET', '/admin/ids', B.token);
+await ok('POST', `/admin/ids/${B.user.id}/approve`, ADM.token);
+const bu = await ok('GET', '/users/' + B.user.id, A.token).catch(() => ok('GET', '/users/' + B.user.id, W.token));
+assert.equal(bu.user.verified.id, true);
+
 // driver cancels ride → passengers told; block; delete account
 await ok('POST', `/rides/${lr.ids[0]}/book`, ADM.token, { date: plus(2), seats: 1 }).catch(() => null);
 await ok('DELETE', `/rides/${commute.ids[0]}`, A.token);

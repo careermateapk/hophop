@@ -32,6 +32,17 @@ const MAX_FILE_B64 = 700_000; // ~500 KB image
 const DOC_KINDS = ['aadhaar_front', 'aadhaar_back', 'pan', 'dl_front', 'dl_back', 'rc'] as const;
 const REQUIRED_DOCS = ['aadhaar_front', 'aadhaar_back', 'pan', 'dl_front', 'dl_back'];
 const ACTIVE = `('pending','confirmed')`;
+const MAX_ID_B64 = 1_500_000; // camera photos of ID cards (~1.1 MB)
+const ID_TYPES: Record<string, { back: boolean }> = {
+  aadhaar: { back: true }, dl: { back: true }, passport: { back: false }, voter: { back: true }, pan: { back: false },
+};
+const ID_KINDS = ['id_front', 'id_back', 'id_selfie'];
+// An ID photo also counts as the matching driver document, so drivers don't upload it twice.
+const ID_TO_DRIVER: Record<string, Record<string, string>> = {
+  aadhaar: { id_front: 'aadhaar_front', id_back: 'aadhaar_back' },
+  dl: { id_front: 'dl_front', id_back: 'dl_back' },
+  pan: { id_front: 'pan' },
+};
 
 // ---------- helpers ----------
 function fileUrl(fid: string | null | undefined) {
@@ -53,7 +64,9 @@ function publicUser(u: U) {
     photo: u.deleted ? null : fileUrl(u.photo_id),
     rating: rating(u),
     ratingCount: u.rating_count || 0,
-    verified: { phone: !!u.phone, driver: u.driver_status === 'approved' },
+    verified: { phone: !!u.phone, driver: u.driver_status === 'approved', id: u.id_status === 'approved' || u.driver_status === 'approved' },
+    bio: u.deleted ? null : u.bio || null,
+    prefs: JSON.parse(u.prefs || '{}'),
     memberSince: (u.created_at || '').slice(0, 4),
   };
 }
@@ -68,6 +81,9 @@ function meView(u: U, env: Env) {
     emergency: JSON.parse(u.emergency || '[]'),
     driverStatus: u.driver_status,
     driverNote: u.driver_note,
+    idStatus: u.driver_status === 'approved' && (u.id_status || 'none') !== 'approved' ? 'approved' : u.id_status || 'none',
+    idType: u.id_type,
+    idNote: u.id_note,
     profileComplete: profileComplete(u),
     isAdmin: isAdminEmail(env, u.email),
   };
@@ -142,9 +158,9 @@ async function blockedBetween(env: Env, a: string, b: string) {
 function needComplete(me: U) {
   if (!profileComplete(me)) throw bad('Please complete your profile first (name, mobile, gender, date of birth)', 'PROFILE_INCOMPLETE');
 }
-async function saveFile(env: Env, owner: string, kind: string, b64: unknown, replace = true) {
+async function saveFile(env: Env, owner: string, kind: string, b64: unknown, replace = true, max = MAX_FILE_B64) {
   if (typeof b64 !== 'string' || b64.length < 100) throw bad('Please choose a photo');
-  if (b64.length > MAX_FILE_B64) throw bad('Photo is too big. Please choose a smaller photo');
+  if (b64.length > max) throw bad('Photo is too big. Please choose a smaller photo');
   let bytes: Uint8Array;
   try {
     bytes = b64ToBytes(b64);
@@ -213,11 +229,24 @@ on('PUT', '/me', 'user', async (c) => {
       b.emergency.map((e: any) => {
         const p = String(e?.phone || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
         if (!PHONE_RE.test(p)) throw bad('Emergency contact mobile is not valid');
-        return { name: str(e?.name, 'Contact name', 40), phone: p };
+        const relation = e?.relation ? str(e.relation, 'Relation', 20, false) : '';
+        return relation ? { name: str(e?.name, 'Contact name', 40), phone: p, relation } : { name: str(e?.name, 'Contact name', 40), phone: p };
       }),
     );
   }
-  await run(c.env, 'UPDATE users SET name=?, phone=?, gender=?, dob=?, lang=?, emergency=? WHERE id=?', name, phone, gender, dob, lang, emergency, me.id);
+  const bio = b.bio !== undefined ? str(b.bio, 'Mini bio', 300, false) || null : me.bio;
+  let prefs = me.prefs || '{}';
+  if (b.prefs !== undefined) {
+    const q = b.prefs || {};
+    const pick = (v: unknown, ok: string[]) => (typeof v === 'string' && ok.includes(v) ? v : undefined);
+    prefs = JSON.stringify({
+      chat: pick(q.chat, ['quiet', 'some', 'chatty']),
+      music: pick(q.music, ['none', 'some', 'all']),
+      smoking: pick(q.smoking, ['no', 'stops', 'yes']),
+      pets: pick(q.pets, ['no', 'some', 'yes']),
+    });
+  }
+  await run(c.env, 'UPDATE users SET name=?, phone=?, gender=?, dob=?, lang=?, emergency=?, bio=?, prefs=? WHERE id=?', name, phone, gender, dob, lang, emergency, bio, prefs, me.id);
   return { user: meView(await getUser(c.env, me.id), c.env) };
 });
 on('PUT', '/me/photo', 'user', async (c) => {
@@ -241,7 +270,7 @@ on('DELETE', '/me', 'user', async (c) => {
     c.env.DB.prepare('DELETE FROM driver_docs WHERE user_id=?').bind(me.id),
     c.env.DB.prepare('DELETE FROM notifications WHERE user_id=?').bind(me.id),
     c.env.DB.prepare(
-      "UPDATE users SET google_sub=NULL, email=NULL, name='Deleted user', phone=NULL, dob=NULL, photo_id=NULL, emergency='[]', driver_status='none', deleted=1 WHERE id=?",
+      "UPDATE users SET google_sub=NULL, email=NULL, name='Deleted user', phone=NULL, dob=NULL, photo_id=NULL, emergency='[]', driver_status='none', bio=NULL, id_status='none', id_type=NULL, deleted=1 WHERE id=?",
     ).bind(me.id),
   ]);
   return { ok: true };
@@ -282,6 +311,39 @@ on('POST', '/users/:id/block', 'user', async (c) => {
 
 // ---------- places ----------
 on('GET', '/places', 'user', async (c) => ({ places: await searchPlaces(c.env, c.url.searchParams.get('q') || '') }));
+
+// ---------- ID verification (every member) ----------
+on('GET', '/id', 'user', async (c) => {
+  const files = await many(c.env, 'SELECT kind FROM files WHERE owner_id=? AND kind IN (?,?,?)', c.me!.id, ...ID_KINDS);
+  return { status: meView(c.me!, c.env).idStatus, type: c.me!.id_type, note: c.me!.id_note, files: files.map((f) => f.kind) };
+});
+on('PUT', '/id/files/:kind', 'user', async (c) => {
+  if (!ID_KINDS.includes(c.params.kind)) throw bad('Unknown photo');
+  if (c.me!.id_status === 'approved') throw bad('Your ID is already verified');
+  await saveFile(c.env, c.me!.id, c.params.kind, c.body.base64, true, MAX_ID_B64);
+  return { ok: true };
+});
+on('POST', '/id/submit', 'user', async (c) => {
+  const me = c.me!;
+  needComplete(me);
+  if (me.id_status === 'approved') throw bad('Your ID is already verified');
+  const type = String(c.body.type || '');
+  const t = ID_TYPES[type];
+  if (!t) throw bad('Please choose an ID type');
+  if (c.body.consent !== true) throw bad('Please agree to ID verification');
+  const have = (await many(c.env, 'SELECT kind FROM files WHERE owner_id=?', me.id)).map((f) => f.kind);
+  const need = ['id_front', 'id_selfie', ...(t.back ? ['id_back'] : [])];
+  if (need.some((k) => !have.includes(k))) throw bad('Please take all the photos', 'ID_PHOTOS_MISSING');
+  if (!t.back) await run(c.env, "DELETE FROM files WHERE owner_id=? AND kind='id_back'", me.id);
+  // Re-use the photos as driver documents when the member has none yet.
+  for (const [from, to] of Object.entries(ID_TO_DRIVER[type] || {})) {
+    if (!have.includes(to) && me.driver_status !== 'approved') {
+      await run(c.env, 'INSERT INTO files (id,owner_id,kind,mime,data,created_at) SELECT ?,owner_id,?,mime,data,? FROM files WHERE owner_id=? AND kind=?', id('f'), to, nowIso(), me.id, from);
+    }
+  }
+  await run(c.env, "UPDATE users SET id_status='pending', id_type=?, id_note=NULL, id_submitted_at=? WHERE id=?", type, nowIso(), me.id);
+  return { status: 'pending' };
+});
 
 // ---------- driver verification ----------
 on('GET', '/driver', 'user', async (c) => {
@@ -730,6 +792,7 @@ on('POST', '/support', 'user', async (c) => {
 // ---------- admin ----------
 on('GET', '/admin/stats', 'admin', async (c) => {
   const today = todayIST();
+  const ids = await one<{ n: number }>(c.env, "SELECT COUNT(*) AS n FROM users WHERE deleted=0 AND id_status='pending'");
   const [users, rides, bookings, pending, reports, support] = await Promise.all([
     one<{ n: number }>(c.env, 'SELECT COUNT(*) AS n FROM users WHERE deleted=0'),
     one<{ n: number }>(c.env, "SELECT COUNT(*) AS n FROM rides WHERE status='active'"),
@@ -738,7 +801,7 @@ on('GET', '/admin/stats', 'admin', async (c) => {
     one<{ n: number }>(c.env, "SELECT COUNT(*) AS n FROM reports WHERE status<>'closed'"),
     one<{ n: number }>(c.env, 'SELECT COUNT(DISTINCT user_id) AS n FROM support WHERE from_admin=0 AND read=0'),
   ]);
-  return { users: users?.n || 0, activeRides: rides?.n || 0, bookingsToday: bookings?.n || 0, pendingDrivers: pending?.n || 0, oldestPending: pending?.oldest || null, openReports: reports?.n || 0, supportWaiting: support?.n || 0 };
+  return { users: users?.n || 0, activeRides: rides?.n || 0, bookingsToday: bookings?.n || 0, pendingDrivers: pending?.n || 0, oldestPending: pending?.oldest || null, openReports: reports?.n || 0, supportWaiting: support?.n || 0, pendingIds: ids?.n || 0 };
 });
 on('GET', '/admin/drivers', 'admin', async (c) => {
   const status = c.url.searchParams.get('status') || 'pending';
@@ -778,6 +841,34 @@ on('POST', '/admin/drivers/:id/revoke', 'admin', async (c) => {
   await run(c.env, "UPDATE users SET driver_status='rejected', driver_note=? WHERE id=?", note, u.id);
   await run(c.env, "UPDATE rides SET status='cancelled' WHERE driver_id=? AND status='active'", u.id);
   await notify(c.env, u.id, 'Driver access removed', note, 'driver');
+  return { ok: true };
+});
+on('GET', '/admin/ids', 'admin', async (c) => {
+  const status = c.url.searchParams.get('status') || 'pending';
+  const rows = await many(c.env, 'SELECT id, name, phone, photo_id, id_type, id_submitted_at FROM users WHERE deleted=0 AND id_status=? ORDER BY id_submitted_at ASC LIMIT 200', status);
+  return { members: rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone, photo: fileUrl(r.photo_id), type: r.id_type, submittedAt: r.id_submitted_at })) };
+});
+on('GET', '/admin/ids/:id', 'admin', async (c) => {
+  const u = await getUser(c.env, c.params.id);
+  const files = await many(c.env, 'SELECT id, kind FROM files WHERE owner_id=? AND kind IN (?,?,?)', u.id, ...ID_KINDS);
+  return {
+    user: { ...publicUser(u), email: u.email, phone: u.phone, gender: u.gender, dob: u.dob, age: u.dob ? ageOn(u.dob) : null, status: u.id_status, type: u.id_type, note: u.id_note, submittedAt: u.id_submitted_at },
+    files: Object.fromEntries(files.map((f) => [f.kind, fileUrl(f.id)])),
+  };
+});
+on('POST', '/admin/ids/:id/approve', 'admin', async (c) => {
+  const u = await getUser(c.env, c.params.id);
+  if (u.id_status !== 'pending') throw bad('This request is not waiting');
+  await run(c.env, "UPDATE users SET id_status='approved', id_note=NULL WHERE id=?", u.id);
+  await notify(c.env, u.id, 'Your ID is verified', 'You now have the Verified ID badge on your profile.', 'profile');
+  return { ok: true };
+});
+on('POST', '/admin/ids/:id/reject', 'admin', async (c) => {
+  const u = await getUser(c.env, c.params.id);
+  if (u.id_status !== 'pending') throw bad('This request is not waiting');
+  const note = str(c.body.note, 'Reason', 300);
+  await run(c.env, "UPDATE users SET id_status='rejected', id_note=? WHERE id=?", note, u.id);
+  await notify(c.env, u.id, 'ID verification not approved', note, 'id');
   return { ok: true };
 });
 on('GET', '/admin/reports', 'admin', async (c) => {

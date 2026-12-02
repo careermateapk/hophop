@@ -46,10 +46,29 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS blocks (user_id TEXT, blocked_id TEXT, PRIMARY KEY(user_id, blocked_id))`,
 ];
 
+// New columns for databases created before they existed. "duplicate column" errors are expected and ignored.
+const MIGRATIONS = [
+  `ALTER TABLE users ADD COLUMN bio TEXT`,
+  `ALTER TABLE users ADD COLUMN prefs TEXT DEFAULT '{}'`,
+  `ALTER TABLE users ADD COLUMN id_status TEXT DEFAULT 'none'`,
+  `ALTER TABLE users ADD COLUMN id_type TEXT`,
+  `ALTER TABLE users ADD COLUMN id_note TEXT`,
+  `ALTER TABLE users ADD COLUMN id_submitted_at TEXT`,
+];
+
 let ready: Promise<void> | null = null;
 export function ensureSchema(env: Env): Promise<void> {
   if (!ready) {
-    ready = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).then(() => undefined);
+    ready = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)))
+      .then(async () => {
+        for (const m of MIGRATIONS) {
+          try {
+            await env.DB.prepare(m).run();
+          } catch {
+            /* column already there */
+          }
+        }
+      })
     ready.catch(() => (ready = null));
   }
   return ready;

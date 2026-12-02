@@ -72,7 +72,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 }
 
-/// HopHop's own bottom bar: a floating dark dock with a raised "Offer ride" button.
+/// HopHop's own bottom bar: five equal slots, a label under every icon,
+/// and a raised "Offer ride" button that owns the middle slot.
 class _Dock extends StatelessWidget {
   final int tab;
   final ValueChanged<int> onTap;
@@ -80,21 +81,28 @@ class _Dock extends StatelessWidget {
 
   Widget _item(int i, IconData icon, String label) {
     final on = tab == i;
-    return Semantics(
-      button: true,
-      label: label,
-      selected: on,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(22),
-        onTap: () => onTap(i),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          height: 44,
-          padding: EdgeInsets.symmetric(horizontal: on ? 14 : 10),
-          decoration: BoxDecoration(color: on ? C.yellow : Colors.transparent, borderRadius: BorderRadius.circular(22)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: on ? 20 : 23, color: on ? C.ink : const Color(0xFFCBD5E1)),
-            if (on) ...[const SizedBox(width: 6), Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: C.ink))],
+    return Expanded(
+      child: Semantics(
+        button: true,
+        label: label,
+        selected: on,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => onTap(i),
+          child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 50,
+              height: 30,
+              decoration: BoxDecoration(color: on ? C.yellow : Colors.transparent, borderRadius: BorderRadius.circular(15)),
+              child: Icon(icon, size: 22, color: on ? C.ink : const Color(0xFF94A3B8)),
+            ),
+            const SizedBox(height: 3),
+            Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? Colors.white : const Color(0xFF94A3B8))),
+            const SizedBox(height: 9),
           ]),
         ),
       ),
@@ -106,53 +114,60 @@ class _Dock extends StatelessWidget {
     return SafeArea(
       top: false,
       child: SizedBox(
-        height: 104,
+        height: 108,
         child: Stack(clipBehavior: Clip.none, alignment: Alignment.bottomCenter, children: [
           Positioned(
             left: 12,
             right: 12,
-            bottom: 12,
+            bottom: 10,
             child: Container(
-              height: 66,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              height: 72,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
                 color: C.ink,
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: const [BoxShadow(color: Color(0x400F172A), blurRadius: 20, offset: Offset(0, 8))],
               ),
-              child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 _item(0, Icons.home_rounded, t('Home')),
                 _item(1, Icons.confirmation_number_outlined, t('My trips')),
-                const SizedBox(width: 64),
+                Expanded(
+                  child: InkWell(
+                    onTap: () => onTap(2),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                      Text(t('Offer ride'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFE2E8F0))),
+                      const SizedBox(height: 9),
+                    ]),
+                  ),
+                ),
                 _item(3, Icons.chat_bubble_outline_rounded, t('Chats')),
                 _item(4, Icons.person_outline_rounded, t('Me')),
               ]),
             ),
           ),
           Positioned(
-            bottom: 26,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Semantics(
-                button: true,
-                label: t('Offer ride'),
-                child: GestureDetector(
-                  onTap: () => onTap(2),
-                  child: Container(
-                    width: 62,
-                    height: 62,
-                    decoration: BoxDecoration(
-                      color: C.brand,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: C.bg, width: 5),
-                      boxShadow: const [BoxShadow(color: Color(0x59087A55), blurRadius: 14, offset: Offset(0, 6))],
-                    ),
-                    child: const Icon(Icons.add_rounded, color: Colors.white, size: 32),
+            bottom: 46,
+            child: Semantics(
+              button: true,
+              label: t('Offer ride'),
+              child: GestureDetector(
+                onTap: () => onTap(2),
+                child: Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    color: C.brand,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: C.ink, width: 4),
+                    boxShadow: const [BoxShadow(color: Color(0x59087A55), blurRadius: 14, offset: Offset(0, 6))],
                   ),
+                  child: const Icon(Icons.add_rounded, color: Colors.white, size: 30),
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(t('Offer ride'), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Color(0xFFE2E8F0))),
-            ]),
+            ),
           ),
         ]),
       ),

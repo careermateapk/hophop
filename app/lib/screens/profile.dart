@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_native_contact_picker/flutter_native_contact_picker.dart';
 
 import '../api.dart';
 import '../i18n.dart';
@@ -8,102 +9,249 @@ import '../legal_text.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'about_me.dart';
 import 'auth.dart';
 import 'offer.dart';
 import 'ride.dart';
 import 'shell.dart';
+import 'verify_id.dart';
 
 class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: Session.i,
-      builder: (context, _) {
-        final me = Session.i.me ?? {};
-        final status = Session.i.driverStatus;
-        Widget row(IconData i, String label, VoidCallback onTap, {String? right, Color? color}) => InkWell(
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                child: Row(children: [
-                  Icon(i, color: color ?? C.muted, size: 22),
-                  const SizedBox(width: 14),
-                  Expanded(child: Text(t(label), style: TextStyle(fontSize: 14, color: color ?? C.ink, fontWeight: color != null ? FontWeight.w700 : FontWeight.w400))),
-                  if (right != null) Text(right, style: const TextStyle(fontSize: 13, color: C.muted)),
-                  if (color == null) const Icon(Icons.chevron_right, color: C.faint, size: 20),
-                ]),
-              ),
-            );
-        void open(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
-        return Scaffold(
-          appBar: AppBar(title: Text(t('Profile')), automaticallyImplyLeading: false),
-          body: RefreshIndicator(
-            onRefresh: () => Session.i.refresh().catchError((_) {}),
-            child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 130), children: [
-              CardBox(
-                child: Column(children: [
-                  Avatar(photo: me['photo'] as String?, name: (me['name'] ?? '') as String, size: 84),
-                  const SizedBox(height: 8),
-                  Text((me['name'] ?? '') as String, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Stars(rating: me['rating'] as num?, count: (me['ratingCount'] ?? 0) as int),
-                  const SizedBox(height: 8),
-                  Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
-                    if (me['phone'] != null) Pill(t('Mobile added'), icon: Icons.phone_outlined),
-                    if (status == 'approved') Pill(t('ID & DL verified'), icon: Icons.verified_user_outlined),
-                    if (status == 'pending') Pill(t('Driver check pending'), icon: Icons.hourglass_top_rounded, bg: C.amberBg, fg: C.amber),
-                  ]),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size(160, 40)),
-                    onPressed: () => open(const ProfileSetupScreen(edit: true)),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: Text(t('Edit profile')),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        backgroundColor: C.bg,
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          toolbarHeight: 0,
+          bottom: TabBar(
+            labelColor: C.green,
+            unselectedLabelColor: C.muted,
+            indicatorColor: C.green,
+            indicatorWeight: 3,
+            labelStyle: const TextStyle(fontFamily: 'Poppins', fontSize: 15, fontWeight: FontWeight.w700),
+            unselectedLabelStyle: const TextStyle(fontFamily: 'Poppins', fontSize: 15, fontWeight: FontWeight.w500),
+            tabs: [Tab(text: t('About you')), Tab(text: t('Account'))],
+          ),
+        ),
+        body: AnimatedBuilder(
+          animation: Session.i,
+          builder: (context, _) => TabBarView(children: [_aboutTab(context), _accountTab(context)]),
+        ),
+      ),
+    );
+  }
+
+  static void _open(BuildContext context, Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
+
+  static Widget _section(String? title, List<Widget> rows) => Container(
+        color: Colors.white,
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (title != null) Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 4), child: Text(t(title), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+          ...rows,
+        ]),
+      );
+
+  /// A row: leading widget, text, optional right text / badge.
+  static Widget _line(Widget lead, String text, VoidCallback? onTap, {String? right, Widget? badge, bool link = false, Color? color, bool chevron = true}) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          child: Row(children: [
+            lead,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(text,
+                  style: TextStyle(fontSize: 14, color: color ?? (link ? C.green : C.ink), fontWeight: link || color != null ? FontWeight.w600 : FontWeight.w400)),
+            ),
+            if (badge != null) badge,
+            if (right != null) Flexible(child: Text(right, textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, color: C.faint))),
+            if (onTap != null && chevron && !link && color == null) const Icon(Icons.chevron_right, color: C.faint, size: 20),
+          ]),
+        ),
+      );
+
+  static Widget _ic(IconData i, {Color c = C.muted}) => Icon(i, size: 22, color: c);
+  static Widget get _plus => Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: C.green, width: 2)),
+        child: const Icon(Icons.add, size: 14, color: C.green),
+      );
+  static Widget get _tick => Container(
+        width: 22,
+        height: 22,
+        decoration: const BoxDecoration(shape: BoxShape.circle, color: C.green),
+        child: const Icon(Icons.check, size: 14, color: Colors.white),
+      );
+  static Widget _badge(String s, {bool warn = true}) => Container(
+        margin: const EdgeInsets.only(left: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: warn ? C.amberBg : C.mint, borderRadius: BorderRadius.circular(8)),
+        child: Text(t(s), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: warn ? C.amber : C.green)),
+      );
+
+  Future<void> _changePhoto(BuildContext context) async {
+    final b64 = await pickPhotoBase64(context);
+    if (b64 == null || !context.mounted) return;
+    await act(context, () async {
+      await Api.put('/me/photo', {'base64': b64});
+      await Session.i.refresh();
+    });
+  }
+
+  Widget _aboutTab(BuildContext context) {
+    final me = Session.i.me ?? {};
+    final idStatus = (me['idStatus'] ?? 'none') as String;
+    final bio = (me['bio'] ?? '') as String;
+    final prefs = (me['prefs'] as Map?) ?? {};
+    final hasPrefs = prefs.values.any((v) => v != null);
+    final driver = Session.i.driverStatus;
+    final steps = <(bool, String, VoidCallback)>[
+      (me['photo'] != null, 'Add a profile photo', () => _changePhoto(context)),
+      (me['phone'] != null, 'Add your mobile number', () => _open(context, const ProfileSetupScreen(edit: true))),
+      (true, 'Email', () {}),
+      (bio.isNotEmpty, 'Write a mini bio', () => _open(context, const BioScreen())),
+      (hasPrefs, 'Add travel preferences', () => _open(context, const TravelPrefsScreen())),
+      (idStatus == 'approved' || idStatus == 'pending', 'Verify your ID', () => _open(context, const IdVerifyEntry())),
+    ];
+    final done = steps.where((s) => s.$1).length;
+    final next = steps.where((s) => !s.$1).firstOrNull;
+    return RefreshIndicator(
+      onRefresh: () => Session.i.refresh().catchError((_) {}),
+      child: ListView(padding: const EdgeInsets.only(bottom: 130), children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(20, 18, 12, 18),
+          child: InkWell(
+            onTap: () => _open(context, UserProfileScreen(userId: me['id'] as String)),
+            child: Row(children: [
+              GestureDetector(
+                onTap: () => _changePhoto(context),
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Avatar(photo: me['photo'] as String?, name: (me['name'] ?? '') as String, size: 72),
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(color: C.yellow, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                      child: const Icon(Icons.photo_camera_outlined, size: 14, color: C.ink),
+                    ),
                   ),
                 ]),
               ),
-              const SizedBox(height: 12),
-              CardBox(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                child: Column(children: [
-                  row(Icons.directions_car_outlined, status == 'approved' ? 'My driver details' : 'Become a driver', () => open(const OfferEntry()),
-                      right: status == 'approved' ? t('Verified') : status == 'pending' ? t('In review') : null),
-                  const Divider(),
-                  row(Icons.account_balance_wallet_outlined, 'Earnings', () => open(const EarningsScreen())),
-                  const Divider(),
-                  row(Icons.contact_phone_outlined, 'Emergency contacts', () => open(const EmergencyContactsScreen()), right: '${(me['emergency'] as List? ?? []).length}'),
-                  const Divider(),
-                  row(Icons.star_outline_rounded, 'My reviews', () => open(UserProfileScreen(userId: me['id'] as String))),
-                  const Divider(),
-                  row(Icons.language, 'Language', () => _language(context), right: I18n.lang == 'hi' ? 'हिन्दी' : 'English'),
-                  const Divider(),
-                  row(Icons.help_outline, 'Help & support', () => open(const SupportScreen())),
-                  const Divider(),
-                  row(Icons.description_outlined, 'Terms & Conditions', () => open(const LegalScreen(title: 'Terms & Conditions', text: termsText))),
-                  const Divider(),
-                  row(Icons.privacy_tip_outlined, 'Privacy Policy', () => open(const LegalScreen(title: 'Privacy Policy', text: privacyText))),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text((me['name'] ?? '') as String, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
+                  Row(children: [
+                    const Icon(Icons.star_rounded, size: 16, color: Color(0xFFF59E0B)),
+                    const SizedBox(width: 3),
+                    Text(me['rating'] != null ? '${me['rating']} · ${me['ratingCount']} ${t('ratings')}' : t('New member'), style: const TextStyle(fontSize: 13, color: C.muted)),
+                    if (me['verified']?['id'] == true) ...[const SizedBox(width: 6), const Icon(Icons.verified_rounded, size: 16, color: C.green)],
+                  ]),
                 ]),
               ),
-              const SizedBox(height: 12),
-              CardBox(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-                child: Column(children: [
-                  row(Icons.logout, 'Log out', () async {
-                    if (await confirm(context, 'Log out?', 'You can log in again with Google anytime.', ok: 'Log out')) Session.i.logout();
-                  }, color: C.red),
-                  const Divider(),
-                  row(Icons.delete_outline, 'Delete account', () => _delete(context), color: C.red),
-                ]),
-              ),
-              const SizedBox(height: 16),
-              const Center(child: Text('HopHop v1.0', style: TextStyle(fontSize: 12, color: C.faint))),
+              const Icon(Icons.chevron_right, color: C.faint),
             ]),
           ),
-        );
-      },
+        ),
+        if (next != null)
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: C.mint, borderRadius: BorderRadius.circular(18)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t('Complete your profile'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(t('A complete profile helps members trust you and travel with you.'), style: const TextStyle(fontSize: 12, color: C.muted)),
+              const SizedBox(height: 10),
+              Text('$done / ${steps.length} ${t('complete')}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              Row(children: [
+                for (var i = 0; i < steps.length; i++)
+                  Expanded(
+                    child: Container(
+                      height: 6,
+                      margin: EdgeInsets.only(right: i < steps.length - 1 ? 4 : 0),
+                      decoration: BoxDecoration(color: i < done ? C.green : const Color(0xFFCDE5DA), borderRadius: BorderRadius.circular(3)),
+                    ),
+                  ),
+              ]),
+              const SizedBox(height: 10),
+              InkWell(onTap: next.$3, child: Text('${t(next.$2)} →', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: C.green))),
+            ]),
+          ),
+        _section(null, [
+          _line(_ic(Icons.photo_camera_outlined, c: C.green), t('Edit profile picture'), () => _changePhoto(context), link: true),
+          _line(_ic(Icons.edit_outlined, c: C.green), t('Edit personal details'), () => _open(context, const ProfileSetupScreen(edit: true)), link: true, right: t('Name, DOB, gender')),
+        ]),
+        _section('Verify your profile', [
+          _line(
+            idStatus == 'approved' ? _tick : _plus,
+            idStatus == 'approved' ? t('ID verified') : t('Verify your Govt. ID'),
+            () => _open(context, const IdVerifyEntry()),
+            link: idStatus != 'approved',
+            badge: idStatus == 'pending' ? _badge('In review') : idStatus == 'rejected' ? _badge('Try again') : null,
+          ),
+          _line(_tick, (me['email'] ?? '') as String, null, right: t('Verified by Google')),
+          if (me['phone'] != null) _line(_tick, '+91 ${me['phone']}', null),
+        ]),
+        _section('About you', [
+          _line(bio.isEmpty ? _plus : _ic(Icons.format_quote_rounded), bio.isEmpty ? t('Add a mini bio') : bio, () => _open(context, const BioScreen()), link: bio.isEmpty),
+          _line(hasPrefs ? _ic(Icons.tune_rounded) : _plus, t('Edit travel preferences'), () => _open(context, const TravelPrefsScreen()), link: true),
+          if (hasPrefs) Padding(padding: const EdgeInsets.fromLTRB(56, 0, 20, 14), child: PrefsChips(prefs)),
+        ]),
+        _section('Vehicles', [
+          _line(
+            driver == 'approved' ? _ic(Icons.directions_car_outlined) : _plus,
+            driver == 'approved' ? t('My driver details') : t('Add vehicle'),
+            () => _open(context, const OfferEntry()),
+            link: driver != 'approved',
+            badge: driver == 'pending' ? _badge('In review') : null,
+          ),
+        ]),
+      ]),
     );
+  }
+
+  Widget _accountTab(BuildContext context) {
+    final me = Session.i.me ?? {};
+    final status = Session.i.driverStatus;
+    return ListView(padding: const EdgeInsets.only(bottom: 130), children: [
+      _section(null, [
+        _line(_ic(Icons.star_outline_rounded), t('Ratings & reviews'), () => _open(context, UserProfileScreen(userId: me['id'] as String))),
+        _line(_ic(Icons.contact_phone_outlined), t('Emergency contacts'), () => _open(context, const EmergencyContactsScreen()), right: '${(me['emergency'] as List? ?? []).length}'),
+        _line(_ic(Icons.directions_car_outlined), status == 'approved' ? t('My driver details') : t('Become a driver'), () => _open(context, const OfferEntry()),
+            badge: status == 'pending' ? _badge('In review') : status == 'approved' ? _badge('Verified', warn: false) : null),
+        _line(_ic(Icons.account_balance_wallet_outlined), t('Earnings'), () => _open(context, const EarningsScreen())),
+      ]),
+      _section(null, [
+        _line(_ic(Icons.notifications_none_rounded), t('Notifications'), () => _open(context, const NotificationsScreen())),
+        _line(_ic(Icons.language), t('Language'), () => _language(context), right: I18n.lang == 'hi' ? 'हिन्दी' : 'English'),
+      ]),
+      _section(null, [
+        _line(_ic(Icons.help_outline), t('Help & support'), () => _open(context, const SupportScreen())),
+        _line(_ic(Icons.description_outlined), t('Terms & Conditions'), () => _open(context, const LegalScreen(title: 'Terms & Conditions', text: termsText))),
+        _line(_ic(Icons.privacy_tip_outlined), t('Privacy Policy'), () => _open(context, const LegalScreen(title: 'Privacy Policy', text: privacyText))),
+      ]),
+      _section(null, [
+        _line(_ic(Icons.logout, c: C.red), t('Log out'), () async {
+          if (await confirm(context, 'Log out?', 'You can log in again with Google anytime.', ok: 'Log out')) Session.i.logout();
+        }, color: C.red),
+        _line(_ic(Icons.delete_outline), t('Delete account'), () => _delete(context), color: C.muted),
+      ]),
+      const SizedBox(height: 16),
+      const Center(child: Text('HopHop v1.1', style: TextStyle(fontSize: 12, color: C.faint))),
+    ]);
   }
 
   Future<void> _language(BuildContext context) async {
@@ -240,30 +388,15 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
   }
 
   Future<void> _add() async {
-    final name = TextEditingController();
-    final phone = TextEditingController();
-    final ok = await showDialog<bool>(
+    final c = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text(t('Add emergency contact')),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: InputDecoration(hintText: t('Name, e.g. Mummy'))),
-          const SizedBox(height: 10),
-          TextField(controller: phone, keyboardType: TextInputType.phone, maxLength: 10, decoration: const InputDecoration(prefixText: '+91 ', counterText: '')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancel'))),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Add'))),
-        ],
-      ),
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (_) => const _ContactSheet(),
     );
-    if (ok != true) return;
-    final p = phone.text.replaceAll(RegExp(r'\D'), '');
-    if (name.text.trim().isEmpty || !RegExp(r'^[6-9]\d{9}$').hasMatch(p)) {
-      if (mounted) toast(context, t('Enter a name and a valid 10-digit mobile number'), error: true);
-      return;
-    }
-    setState(() => list.add({'name': name.text.trim(), 'phone': p}));
+    if (c == null) return;
+    setState(() => list.add(c));
     await _save();
   }
 
@@ -282,7 +415,10 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Avatar(name: list[i]['name'] as String, size: 40),
-                title: Text(list[i]['name'] as String, style: const TextStyle(fontWeight: FontWeight.w700)),
+                title: Row(children: [
+                  Flexible(child: Text(list[i]['name'] as String, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
+                  if ((list[i]['relation'] ?? '').toString().isNotEmpty) ...[const SizedBox(width: 6), Pill(t(list[i]['relation'] as String))],
+                ]),
                 subtitle: Text('+91 ${list[i]['phone']}'),
                 trailing: IconButton(
                   icon: const Icon(Icons.delete_outline, color: C.red),
@@ -296,8 +432,116 @@ class _EmergencyContactsScreenState extends State<EmergencyContactsScreen> {
               ),
             ),
           ),
-        if (list.length < 3) OutlinedButton.icon(onPressed: busy ? null : _add, icon: const Icon(Icons.add), label: Text(t('Add contact'))),
+        if (list.length < 3)
+          OutlinedButton.icon(
+            onPressed: busy ? null : _add,
+            icon: const Icon(Icons.add),
+            label: Text(list.isEmpty ? t('Add contact') : '${t('Add contact')} (${3 - list.length} ${t('more')})'),
+          ),
       ]),
+    );
+  }
+}
+
+/// Bottom sheet to add one emergency contact: pick from phone contacts or type, plus relation.
+class _ContactSheet extends StatefulWidget {
+  const _ContactSheet();
+  @override
+  State<_ContactSheet> createState() => _ContactSheetState();
+}
+
+class _ContactSheetState extends State<_ContactSheet> {
+  final name = TextEditingController();
+  final phone = TextEditingController();
+  String? relation;
+  static const relations = ['Mother', 'Father', 'Brother', 'Sister', 'Spouse', 'Friend', 'Other'];
+
+  Future<void> _pick() async {
+    try {
+      // dynamic: works across plugin versions (fullName, selectedPhoneNumber, phoneNumbers)
+      final dynamic c = await FlutterNativeContactPicker().selectPhoneNumber();
+      if (c == null) return;
+      final List nums = (c.phoneNumbers as List?) ?? const [];
+      final String raw = (c.selectedPhoneNumber as String?) ?? (nums.isNotEmpty ? '${nums.first}' : '');
+      var digits = raw.replaceAll(RegExp(r'\D'), '');
+      if (digits.length > 10) digits = digits.substring(digits.length - 10);
+      setState(() {
+        final String? full = c.fullName as String?;
+        if (full != null && full.isNotEmpty) name.text = full;
+        phone.text = digits;
+      });
+    } catch (_) {
+      if (mounted) toast(context, t('Could not open contacts. Please type the number'), error: true);
+    }
+  }
+
+  void _done() {
+    final p = phone.text.replaceAll(RegExp(r'\D'), '');
+    if (name.text.trim().isEmpty || !RegExp(r'^[6-9]\d{9}$').hasMatch(p)) {
+      toast(context, t('Enter a name and a valid 10-digit mobile number'), error: true);
+      return;
+    }
+    Navigator.pop(context, {'name': name.text.trim(), 'phone': p, if (relation != null) 'relation': relation});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Center(child: Container(width: 44, height: 5, decoration: BoxDecoration(color: C.field, borderRadius: BorderRadius.circular(3)))),
+            const SizedBox(height: 16),
+            Text(t('Add an emergency contact'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(t('In trouble, they get your live location.'), style: const TextStyle(fontSize: 13, color: C.muted)),
+            const SizedBox(height: 16),
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: _pick,
+              child: Container(
+                height: 50,
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: C.brand, width: 1.5)),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  const Icon(Icons.contacts_outlined, color: C.green, size: 20),
+                  const SizedBox(width: 8),
+                  Text(t('Choose from phone contacts'), style: const TextStyle(color: C.green, fontWeight: FontWeight.w700)),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Center(child: Text('— ${t('or type it')} —', style: const TextStyle(fontSize: 12, color: C.faint))),
+            const SizedBox(height: 8),
+            FieldLabel(t('Name')),
+            TextField(
+              controller: name,
+              textCapitalization: TextCapitalization.words,
+              decoration: InputDecoration(hintText: t('Name, e.g. Mummy'), prefixIcon: const Icon(Icons.person_outline)),
+            ),
+            const SizedBox(height: 12),
+            FieldLabel(t('Mobile number')),
+            TextField(
+              controller: phone,
+              keyboardType: TextInputType.phone,
+              maxLength: 10,
+              decoration: const InputDecoration(
+                counterText: '',
+                hintText: '98765 43210',
+                prefixIcon: Padding(padding: EdgeInsets.fromLTRB(14, 14, 8, 14), child: Text('🇮🇳 +91', style: TextStyle(fontWeight: FontWeight.w600))),
+              ),
+            ),
+            const SizedBox(height: 12),
+            FieldLabel(t('Relation')),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final r in relations) SelectChip(t(r), on: relation == r, onTap: () => setState(() => relation = relation == r ? null : r)),
+            ]),
+            const SizedBox(height: 20),
+            ElevatedButton(onPressed: _done, child: Text(t('Save contact'))),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -469,6 +713,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (p[0] == 'chat' && p.length > 1) w = BookingScreen(bookingId: p[1]);
     if (p[0] == 'support') w = const SupportScreen();
     if (p[0] == 'offer' || p[0] == 'driver') w = const OfferEntry();
+    if (p[0] == 'id') w = const IdVerifyEntry();
     if (p[0] == 'trips') {
       Navigator.pop(context);
       HomeShell.go(1);
@@ -516,7 +761,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   IconData _icon(String go) {
     if (go.startsWith('chat')) return Icons.chat_bubble_outline;
     if (go.startsWith('support')) return Icons.support_agent;
-    if (go.startsWith('offer') || go.startsWith('driver')) return Icons.verified_user_outlined;
+    if (go.startsWith('offer') || go.startsWith('driver') || go.startsWith('id')) return Icons.verified_user_outlined;
     if (go.startsWith('profile')) return Icons.star_outline_rounded;
     return Icons.directions_car_outlined;
   }
@@ -558,10 +803,16 @@ class UserProfileScreen extends StatelessWidget {
                 Text(u['name'] as String, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                 Stars(rating: u['rating'] as num?, count: (u['ratingCount'] ?? 0) as int),
                 const SizedBox(height: 8),
-                Wrap(spacing: 6, children: [
-                  if (u['verified']?['driver'] == true) Pill(t('ID & DL verified'), icon: Icons.verified_user_outlined),
+                Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
+                  if (u['verified']?['id'] == true) Pill(t('Verified ID'), icon: Icons.verified_rounded),
+                  if (u['verified']?['driver'] == true) Pill(t('Verified driver'), icon: Icons.directions_car_outlined),
                   if (u['verified']?['phone'] == true) Pill(t('Mobile added'), icon: Icons.phone_outlined),
                 ]),
+                if ((u['bio'] ?? '').toString().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text('“${u['bio']}”', textAlign: TextAlign.center, style: const TextStyle(color: C.muted, fontStyle: FontStyle.italic)),
+                ],
+                if (u['prefs'] is Map && (u['prefs'] as Map).isNotEmpty) ...[const SizedBox(height: 10), PrefsChips(u['prefs'] as Map)],
                 if (d['car'] != null) ...[const SizedBox(height: 8), Text('${d['car']['model']} · ${d['car']['color']}', style: const TextStyle(color: C.muted))],
                 const SizedBox(height: 12),
                 Row(children: [
