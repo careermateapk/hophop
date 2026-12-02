@@ -23,6 +23,12 @@ if [ -f "$GP" ]; then
   sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=1G -XX:+HeapDumpOnOutOfMemoryError/' "$GP"
   grep -q '^kotlin.daemon.jvmargs' "$GP" || echo 'kotlin.daemon.jvmargs=-Xmx2G' >> "$GP"
 fi
+# Skip Android lint during release builds (lint crashes on some plugin sources)
+for BG in android/build.gradle.kts android/build.gradle; do
+  if [ -f "$BG" ] && ! grep -q 'lintVital' "$BG"; then
+    printf '\nsubprojects {\n    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }\n}\n' >> "$BG"
+  fi
+done
 # App icon (logo: rider + passenger dots)
 for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
   cp "assets/icon/mipmap-$d.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
