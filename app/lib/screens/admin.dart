@@ -23,7 +23,6 @@ class _AdminHomeState extends State<AdminHome> {
         selectedIndex: tab,
         onDestinationSelected: (i) => setState(() => tab = i),
         indicatorColor: C.yellow,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         destinations: const [
           NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Dashboard'),
           NavigationDestination(icon: Icon(Icons.verified_user_outlined), label: 'Verify'),
@@ -131,7 +130,6 @@ class _Verify extends StatelessWidget {
               labelColor: C.yellow,
               unselectedLabelColor: Colors.white70,
               indicatorColor: C.yellow,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
               tabs: [Tab(text: 'Drivers'), Tab(text: 'Member IDs')],
             ),
           ),
