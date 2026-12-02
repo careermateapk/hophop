@@ -217,7 +217,12 @@ on('POST', '/auth/google', 'none', async (c) => {
 // ---------- me ----------
 on('GET', '/me', 'user', async (c) => {
   const unread = await one<{ n: number }>(c.env, 'SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read=0', c.me!.id);
-  return { user: { ...meView(c.me!, c.env), reliability: await reliability(c.env, c.me!.id) }, unread: unread?.n || 0 };
+  return {
+    user: { ...meView(c.me!, c.env), reliability: await reliability(c.env, c.me!.id) },
+    unread: unread?.n || 0,
+    festival: await activeFestival(c.env),
+    adsVersion: await adsVersion(c.env),
+  };
 });
 on('PUT', '/me', 'user', async (c) => {
   const b = c.body, me = c.me!;
@@ -340,6 +345,47 @@ on('GET', '/places/reverse', 'user', async (c) => {
   return { place };
 });
 
+// ---------- festival themes ----------
+const FESTIVALS = ['diwali', 'holi', 'christmas', 'newyear', 'eid', 'independence'];
+async function activeFestival(env: Env) {
+  const today = todayIST();
+  const f = await one(env, 'SELECT * FROM festivals WHERE enabled=1 AND (start_date IS NULL OR start_date<=?) AND (end_date IS NULL OR end_date>=?) ORDER BY updated_at DESC LIMIT 1', today, today);
+  return f ? { key: f.key, lights: !!f.lights, greeting: !!f.greeting } : null;
+}
+async function adsVersion(env: Env) {
+  const v = await one<{ n: number; t: string; a: number }>(env, 'SELECT COUNT(*) AS n, MAX(COALESCE(updated_at, created_at)) AS t, COALESCE(SUM(active),0) AS a FROM ads');
+  return `${v?.n || 0}-${v?.a || 0}-${v?.t || ''}-${todayIST()}`;
+}
+on('GET', '/admin/festivals', 'admin', async (c) => {
+  const rows = await many(c.env, 'SELECT * FROM festivals');
+  const by = new Map(rows.map((r) => [r.key, r]));
+  const today = todayIST();
+  return {
+    festivals: FESTIVALS.map((k) => {
+      const f = by.get(k) || {};
+      const state = !f.enabled ? 'off' : f.end_date && f.end_date < today ? 'ended' : f.start_date && f.start_date > today ? 'scheduled' : 'live';
+      return { key: k, enabled: !!f.enabled, startDate: f.start_date || null, endDate: f.end_date || null, lights: f.lights === undefined ? true : !!f.lights, greeting: f.greeting === undefined ? true : !!f.greeting, state };
+    }),
+    active: await activeFestival(c.env),
+  };
+});
+on('PUT', '/admin/festivals/:key', 'admin', async (c) => {
+  const k = c.params.key;
+  if (!FESTIVALS.includes(k)) throw notFound();
+  const b = c.body;
+  const start = b.startDate ? (isDate(b.startDate) ? b.startDate : (() => { throw bad('Start date is not valid'); })()) : null;
+  const end = b.endDate ? (isDate(b.endDate) ? b.endDate : (() => { throw bad('End date is not valid'); })()) : null;
+  if (start && end && end < start) throw bad('End date is before start date');
+  if (b.enabled) await run(c.env, 'UPDATE festivals SET enabled=0 WHERE key<>?', k); // one festival at a time
+  await run(
+    c.env,
+    `INSERT INTO festivals (key,start_date,end_date,enabled,lights,greeting,updated_at) VALUES (?,?,?,?,?,?,?)
+     ON CONFLICT(key) DO UPDATE SET start_date=excluded.start_date, end_date=excluded.end_date, enabled=excluded.enabled, lights=excluded.lights, greeting=excluded.greeting, updated_at=excluded.updated_at`,
+    k, start, end, b.enabled ? 1 : 0, b.lights === false ? 0 : 1, b.greeting === false ? 0 : 1, nowIso(),
+  );
+  return { ok: true };
+});
+
 // ---------- ads (promotions shown on the Home screen) ----------
 function adView(a: U) {
   return { id: a.id, title: a.title, subtitle: a.subtitle || '', image: fileUrl(a.image_id), action: a.action, link: a.link || null, cta: a.cta || null, color: a.color || 'green' };
@@ -380,7 +426,7 @@ on('GET', '/admin/ads', 'admin', async (c) => {
   const today = todayIST();
   return {
     ads: rows.map((a) => ({
-      ...adView(a), active: !!a.active, audience: a.audience, startDate: a.start_date, endDate: a.end_date, views: a.views || 0, taps: a.taps || 0,
+      ...adView(a), active: !!a.active, audience: a.audience, link: a.link, startDate: a.start_date, endDate: a.end_date, views: a.views || 0, taps: a.taps || 0,
       state: !a.active ? 'paused' : a.end_date && a.end_date < today ? 'ended' : a.start_date && a.start_date > today ? 'scheduled' : 'live',
     })),
   };
@@ -396,8 +442,26 @@ on('POST', '/admin/ads', 'admin', async (c) => {
   );
   return { id: aid };
 });
+on('PUT', '/admin/ads/:id', 'admin', async (c) => {
+  const old = await one(c.env, 'SELECT * FROM ads WHERE id=?', c.params.id);
+  if (!old) throw notFound();
+  const a = readAd(c.body);
+  let img = old.image_id;
+  if (c.body.imageBase64) {
+    img = await saveFile(c.env, 'ads', `ad_${old.id}`, c.body.imageBase64);
+  } else if (c.body.removeImage && img) {
+    await run(c.env, 'DELETE FROM files WHERE id=?', img);
+    img = null;
+  }
+  await run(
+    c.env,
+    'UPDATE ads SET title=?, subtitle=?, cta=?, color=?, image_id=?, action=?, link=?, start_date=?, end_date=?, audience=?, updated_at=? WHERE id=?',
+    a.title, a.subtitle, a.cta, a.color, img, a.action, a.link, a.start, a.end, a.audience, nowIso(), old.id,
+  );
+  return { ok: true };
+});
 on('POST', '/admin/ads/:id/active', 'admin', async (c) => {
-  const r = await run(c.env, 'UPDATE ads SET active=? WHERE id=?', c.body.active ? 1 : 0, c.params.id);
+  const r = await run(c.env, 'UPDATE ads SET active=?, updated_at=? WHERE id=?', c.body.active ? 1 : 0, nowIso(), c.params.id);
   if (!r.meta.changes) throw notFound();
   return { ok: true };
 });
@@ -901,6 +965,8 @@ on('POST', '/support', 'user', async (c) => {
 on('GET', '/admin/stats', 'admin', async (c) => {
   const today = todayIST();
   const ids = await one<{ n: number }>(c.env, "SELECT COUNT(*) AS n FROM users WHERE deleted=0 AND id_status='pending'");
+  const today0 = todayIST();
+  const liveAds = await one<{ n: number }>(c.env, 'SELECT COUNT(*) AS n FROM ads WHERE active=1 AND (start_date IS NULL OR start_date<=?) AND (end_date IS NULL OR end_date>=?)', today0, today0);
   const [users, rides, bookings, pending, reports, support] = await Promise.all([
     one<{ n: number }>(c.env, 'SELECT COUNT(*) AS n FROM users WHERE deleted=0'),
     one<{ n: number }>(c.env, "SELECT COUNT(*) AS n FROM rides WHERE status='active'"),
@@ -909,7 +975,7 @@ on('GET', '/admin/stats', 'admin', async (c) => {
     one<{ n: number }>(c.env, "SELECT COUNT(*) AS n FROM reports WHERE status<>'closed'"),
     one<{ n: number }>(c.env, 'SELECT COUNT(DISTINCT user_id) AS n FROM support WHERE from_admin=0 AND read=0'),
   ]);
-  return { users: users?.n || 0, activeRides: rides?.n || 0, bookingsToday: bookings?.n || 0, pendingDrivers: pending?.n || 0, oldestPending: pending?.oldest || null, openReports: reports?.n || 0, supportWaiting: support?.n || 0, pendingIds: ids?.n || 0 };
+  return { users: users?.n || 0, activeRides: rides?.n || 0, bookingsToday: bookings?.n || 0, pendingDrivers: pending?.n || 0, oldestPending: pending?.oldest || null, openReports: reports?.n || 0, supportWaiting: support?.n || 0, pendingIds: ids?.n || 0, liveAds: liveAds?.n || 0, festival: await activeFestival(c.env) };
 });
 on('GET', '/admin/drivers', 'admin', async (c) => {
   const status = c.url.searchParams.get('status') || 'pending';

@@ -1,9 +1,14 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'ad_banner.dart';
+import 'festive.dart';
 
 /// HopHop Admin app (separate APK, admin Google accounts only).
 class AdminHome extends StatefulWidget {
@@ -12,37 +17,112 @@ class AdminHome extends StatefulWidget {
   State<AdminHome> createState() => _AdminHomeState();
 }
 
+/// Counts for the badges (Verify, Support). Refreshed by the dashboard.
+final adminCounts = ValueNotifier<Map<String, dynamic>>({});
+
 class _AdminHomeState extends State<AdminHome> {
   int tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _counts();
+  }
+
+  Future<void> _counts() async {
+    try {
+      adminCounts.value = Map<String, dynamic>.from(await Api.get('/admin/stats'));
+    } catch (_) {}
+  }
+
+  Widget _item(int i, IconData icon, String label, {int badge = 0}) {
+    final on = tab == i;
+    return Expanded(
+      child: InkWell(
+        onTap: () {
+          setState(() => tab = i);
+          _counts();
+        },
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Stack(clipBehavior: Clip.none, children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              width: 52,
+              height: 30,
+              decoration: BoxDecoration(color: on ? C.mint : Colors.transparent, borderRadius: BorderRadius.circular(15)),
+              child: Icon(icon, size: 22, color: on ? C.green : const Color(0xFF64748B)),
+            ),
+            if (badge > 0)
+              Positioned(
+                right: 4,
+                top: -4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.white, width: 1.5)),
+                  child: Text(badge > 9 ? '9+' : '$badge', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                ),
+              ),
+          ]),
+          const SizedBox(height: 3),
+          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: on ? FontWeight.w700 : FontWeight.w500, color: on ? C.green : const Color(0xFF64748B))),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pages = [_Dashboard(onGo: (i) => setState(() => tab = i)), const _Verify(), const _Reports(), const _Users(), const _SupportThreads(), const _Ads()];
+    final pages = [_Dashboard(onGo: (i) => setState(() => tab = i)), const _Verify(), const _Reports(), const _Users(), const _Promote()];
     return Scaffold(
       body: IndexedStack(index: tab, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (i) => setState(() => tab = i),
-        indicatorColor: C.yellow,
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Dashboard'),
-          NavigationDestination(icon: Icon(Icons.verified_user_outlined), label: 'Verify'),
-          NavigationDestination(icon: Icon(Icons.flag_outlined), label: 'Reports'),
-          NavigationDestination(icon: Icon(Icons.people_outline), label: 'Users'),
-          NavigationDestination(icon: Icon(Icons.support_agent), label: 'Support'),
-          NavigationDestination(icon: Icon(Icons.campaign_outlined), label: 'Ads'),
-        ],
+      bottomNavigationBar: ValueListenableBuilder(
+        valueListenable: adminCounts,
+        builder: (context, cnt, _) => Container(
+          decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: C.line))),
+          child: SafeArea(
+            top: false,
+            child: SizedBox(
+              height: 66,
+              child: Row(children: [
+                _item(0, Icons.home_outlined, 'Home'),
+                _item(1, Icons.verified_user_outlined, 'Verify', badge: ((cnt['pendingDrivers'] ?? 0) as int) + ((cnt['pendingIds'] ?? 0) as int)),
+                _item(2, Icons.flag_outlined, 'Reports', badge: (cnt['openReports'] ?? 0) as int),
+                _item(3, Icons.people_outline, 'Users'),
+                _item(4, Icons.campaign_outlined, 'Promote'),
+              ]),
+            ),
+          ),
+        ),
       ),
     );
   }
 }
 
-PreferredSizeWidget _bar(String title, {List<Widget>? actions}) => AppBar(
+/// Support (with unread badge) sits in every admin page's top bar.
+class _SupportButton extends StatelessWidget {
+  const _SupportButton();
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: adminCounts,
+        builder: (context, cnt, _) {
+          final n = (cnt['supportWaiting'] ?? 0) as int;
+          return IconButton(
+            tooltip: 'Support',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _SupportThreads(pushed: true))),
+            icon: Badge(isLabelVisible: n > 0, label: Text('$n'), child: const Icon(Icons.headset_mic_outlined)),
+          );
+        },
+      );
+}
+
+PreferredSizeWidget _bar(String title, {List<Widget>? actions, bool back = false, PreferredSizeWidget? bottom}) => AppBar(
       backgroundColor: C.ink,
       foregroundColor: Colors.white,
       titleTextStyle: const TextStyle(fontFamily: 'Poppins', fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white),
-      automaticallyImplyLeading: false,
-      title: Row(children: [const HopLogo(size: 32), const SizedBox(width: 10), Text(title)]),
-      actions: actions,
+      automaticallyImplyLeading: back,
+      title: Row(children: [if (!back) ...[const HopLogo(size: 32), const SizedBox(width: 10)], Text(title)]),
+      actions: [...?actions, if (!back) const _SupportButton()],
+      bottom: bottom,
     );
 
 class _Dashboard extends StatefulWidget {
@@ -78,7 +158,11 @@ class _DashboardState extends State<_Dashboard> {
       ]),
       body: Loader<Map<String, dynamic>>(
         key: k,
-        load: () async => Map<String, dynamic>.from(await Api.get('/admin/stats')),
+        load: () async {
+          final r = Map<String, dynamic>.from(await Api.get('/admin/stats'));
+          adminCounts.value = r;
+          return r;
+        },
         builder: (context, s, reload) => RefreshIndicator(
           onRefresh: reload,
           child: ListView(padding: const EdgeInsets.all(16), children: [
@@ -93,13 +177,13 @@ class _DashboardState extends State<_Dashboard> {
             Row(children: [
               stat('${s['pendingIds'] ?? 0}', 'IDs to verify', c: const Color(0xFFB45309), bg: C.amberBg, onTap: () => widget.onGo(1)),
               const SizedBox(width: 12),
-              const Expanded(child: SizedBox()),
+              stat('${s['liveAds'] ?? 0}', 'Live ads', c: C.green, onTap: () => widget.onGo(4)),
             ]),
             const SizedBox(height: 12),
             Row(children: [
               stat('${s['openReports']}', 'Open reports', c: C.red, onTap: () => widget.onGo(2)),
               const SizedBox(width: 12),
-              stat('${s['supportWaiting']}', 'Support waiting', onTap: () => widget.onGo(4)),
+              stat('${s['supportWaiting']}', 'Support waiting', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const _SupportThreads(pushed: true)))),
             ]),
             if ((s['pendingDrivers'] as int) > 0 && s['oldestPending'] != null) ...[
               const SizedBox(height: 12),
@@ -648,7 +732,8 @@ class _UserDetailState extends State<_UserDetail> {
 }
 
 class _SupportThreads extends StatefulWidget {
-  const _SupportThreads();
+  final bool pushed;
+  const _SupportThreads({this.pushed = false});
   @override
   State<_SupportThreads> createState() => _SupportThreadsState();
 }
@@ -658,7 +743,7 @@ class _SupportThreadsState extends State<_SupportThreads> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: _bar('Support'),
+      appBar: _bar('Support', back: widget.pushed),
       body: Loader<List>(
         key: k,
         load: () async => (await Api.get('/admin/support'))['threads'] as List,
@@ -763,34 +848,51 @@ class _SupportThreadState extends State<_SupportThread> {
   }
 }
 
-// ---------------- Ads ----------------
-const _adColors = {
-  'green': [Color(0xFF0E9F6E), Color(0xFF065F46)],
-  'orange': [Color(0xFFF59E0B), Color(0xFFB45309)],
-  'blue': [Color(0xFF3B82F6), Color(0xFF1E40AF)],
-  'purple': [Color(0xFF8B5CF6), Color(0xFF5B21B6)],
-  'dark': [Color(0xFF334155), Color(0xFF0F172A)],
-};
-
-class _Ads extends StatefulWidget {
-  const _Ads();
+// ---------------- Promote: Ads + Festival themes ----------------
+class _Promote extends StatelessWidget {
+  const _Promote();
   @override
-  State<_Ads> createState() => _AdsState();
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: _bar(
+          'Promote',
+          bottom: const TabBar(
+            labelColor: C.yellow,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: C.yellow,
+            labelStyle: TextStyle(fontFamily: 'Poppins', fontWeight: FontWeight.w700),
+            tabs: [Tab(text: 'Ads'), Tab(text: 'Festival themes')],
+          ),
+        ),
+        body: const TabBarView(children: [_AdsTab(), _FestivalTab()]),
+      ),
+    );
+  }
 }
 
-class _AdsState extends State<_Ads> {
+class _AdsTab extends StatefulWidget {
+  const _AdsTab();
+  @override
+  State<_AdsTab> createState() => _AdsTabState();
+}
+
+class _AdsTabState extends State<_AdsTab> {
   Key k = UniqueKey();
+
+  Future<void> _open([Map<String, dynamic>? ad]) async {
+    final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => _AdForm(ad: ad)));
+    if (ok == true) setState(() => k = UniqueKey());
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: _bar('Ads'),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: C.yellow,
         foregroundColor: C.ink,
-        onPressed: () async {
-          final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const _NewAd()));
-          if (ok == true) setState(() => k = UniqueKey());
-        },
+        onPressed: () => _open(),
         icon: const Icon(Icons.add),
         label: const Text('New ad', style: TextStyle(fontWeight: FontWeight.w700)),
       ),
@@ -802,9 +904,9 @@ class _AdsState extends State<_Ads> {
           return RefreshIndicator(
             onRefresh: reload,
             child: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 100), children: [
-              const Text('Banners shown on the Home screen of the HopHop app', style: TextStyle(color: C.muted, fontSize: 13)),
+              const Text('Banners on the Home screen of the HopHop app. Changes reach open apps within a minute.', style: TextStyle(color: C.muted, fontSize: 13)),
               const SizedBox(height: 10),
-              for (final a in list) _card(context, Map<String, dynamic>.from(a)),
+              for (final a in list) _card(Map<String, dynamic>.from(a)),
             ]),
           );
         },
@@ -812,8 +914,7 @@ class _AdsState extends State<_Ads> {
     );
   }
 
-  Widget _card(BuildContext context, Map<String, dynamic> a) {
-    final g = _adColors[a['color']] ?? _adColors['green']!;
+  Widget _card(Map<String, dynamic> a) {
     final state = a['state'] as String;
     final (Color bg, Color fg) = switch (state) {
       'live' => (C.mint, C.green),
@@ -821,80 +922,114 @@ class _AdsState extends State<_Ads> {
       _ => (const Color(0xFFF1F5F9), C.muted),
     };
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 14),
       child: CardBox(
-        padding: EdgeInsets.zero,
+        padding: const EdgeInsets.all(10),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-            child: Container(
-              height: 86,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(gradient: LinearGradient(colors: g)),
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(a['title'] as String, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
-                    if ((a['subtitle'] as String).isNotEmpty) Text(a['subtitle'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
-                  ]),
-                ),
-                if (a['image'] != null) ClipRRect(borderRadius: BorderRadius.circular(8), child: SizedBox(width: 90, child: AuthImage(a['image'] as String, height: 62))),
-              ]),
+          AdBanner(a),
+          const SizedBox(height: 8),
+          Row(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
+              child: Text(state[0].toUpperCase() + state.substring(1), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-            child: Row(children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-                child: Text(state[0].toUpperCase() + state.substring(1), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('${a['startDate'] ?? 'Now'} → ${a['endDate'] ?? 'No end'} · ${a['views']} views · ${a['taps']} taps · ${a['audience']}',
+                  style: const TextStyle(fontSize: 11, color: C.muted)),
+            ),
+            Switch(
+              value: a['active'] == true,
+              activeThumbColor: Colors.white,
+              activeTrackColor: C.brand,
+              onChanged: (v) async {
+                if (await act(context, () => Api.post('/admin/ads/${a['id']}/active', {'active': v}))) setState(() => k = UniqueKey());
+              },
+            ),
+          ]),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: () => _open(a), icon: const Icon(Icons.edit_outlined, size: 18), label: const Text('Edit'))),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _preview(context, a),
+                icon: const Icon(Icons.visibility_outlined, size: 18),
+                label: const Text('Preview'),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${a['startDate'] ?? 'Now'} → ${a['endDate'] ?? 'No end'} · ${a['views']} views · ${a['taps']} taps · ${a['audience']}',
-                  style: const TextStyle(fontSize: 11, color: C.muted),
-                ),
-              ),
-              Switch(
-                value: a['active'] == true,
-                activeThumbColor: Colors.white,
-                activeTrackColor: C.brand,
-                onChanged: (v) async {
-                  if (await act(context, () => Api.post('/admin/ads/${a['id']}/active', {'active': v}))) setState(() => k = UniqueKey());
-                },
-              ),
-              IconButton(
-                tooltip: 'Delete',
-                icon: const Icon(Icons.delete_outline, color: C.red),
-                onPressed: () async {
-                  if (!await confirm(context, 'Delete this ad?', 'It will be removed from the app.', ok: 'Delete', danger: true)) return;
-                  if (context.mounted && await act(context, () => Api.delete('/admin/ads/${a['id']}'))) setState(() => k = UniqueKey());
-                },
-              ),
-            ]),
-          ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.outlined(
+              tooltip: 'Delete',
+              style: IconButton.styleFrom(side: const BorderSide(color: Color(0xFFFCA5A5))),
+              icon: const Icon(Icons.delete_outline, color: C.red),
+              onPressed: () async {
+                if (!await confirm(context, 'Delete this ad?', 'It disappears from everyone\'s app within a minute.', ok: 'Delete', danger: true)) return;
+                if (mounted && await act(context, () => Api.delete('/admin/ads/${a['id']}'))) setState(() => k = UniqueKey());
+              },
+            ),
+          ]),
         ]),
       ),
     );
   }
 }
 
-class _NewAd extends StatefulWidget {
-  const _NewAd();
-  @override
-  State<_NewAd> createState() => _NewAdState();
+void _preview(BuildContext context, Map a, {Uint8List? local}) {
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: C.bg,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (c) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('How passengers see it', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          const SizedBox(height: 12),
+          AdBanner(a, localImage: local),
+          const SizedBox(height: 10),
+          Text(
+            a['action'] == 'offer' ? 'Button opens: Offer a ride' : a['action'] == 'link' ? 'Button opens: ${a['link'] ?? ''}' : 'Button opens: the From place picker to search rides',
+            style: const TextStyle(fontSize: 12, color: C.muted),
+          ),
+        ]),
+      ),
+    ),
+  );
 }
 
-class _NewAdState extends State<_NewAd> {
-  final title = TextEditingController();
-  final subtitle = TextEditingController();
-  final cta = TextEditingController();
-  final link = TextEditingController();
-  String color = 'green', action = 'search', audience = 'all';
-  String? start, end, image;
+class _AdForm extends StatefulWidget {
+  final Map<String, dynamic>? ad;
+  const _AdForm({this.ad});
+  @override
+  State<_AdForm> createState() => _AdFormState();
+}
+
+class _AdFormState extends State<_AdForm> {
+  late final Map<String, dynamic> a0 = widget.ad ?? {};
+  late final title = TextEditingController(text: (a0['title'] ?? '') as String);
+  late final subtitle = TextEditingController(text: (a0['subtitle'] ?? '') as String);
+  late final cta = TextEditingController(text: (a0['cta'] ?? '') as String);
+  late final link = TextEditingController(text: (a0['link'] ?? '') as String);
+  late String color = (a0['color'] ?? 'green') as String;
+  late String action = (a0['action'] ?? 'search') as String;
+  late String audience = (a0['audience'] ?? 'all') as String;
+  late String? start = a0['startDate'] as String?;
+  late String? end = a0['endDate'] as String?;
+  late String? oldImage = a0['image'] as String?;
+  String? imageB64;
+  Uint8List? imageBytes;
+  bool removeImage = false;
   bool busy = false;
+
+  Map<String, dynamic> get _preview => {
+        'title': title.text,
+        'subtitle': subtitle.text,
+        'cta': cta.text,
+        'color': color,
+        'action': action,
+        'image': removeImage ? null : oldImage,
+      };
 
   Future<String?> _date(String? cur) async {
     final now = DateTime.now();
@@ -906,45 +1041,44 @@ class _NewAdState extends State<_NewAd> {
   Widget build(BuildContext context) {
     Widget chips(List<(String, String)> opts, String value, ValueChanged<String> on) =>
         Wrap(spacing: 8, runSpacing: 8, children: [for (final o in opts) SelectChip(o.$2, on: value == o.$1, onTap: () => setState(() => on(o.$1)))]);
-    final g = _adColors[color]!;
+    final hasImg = imageBytes != null || (!removeImage && oldImage != null);
     return Scaffold(
-      appBar: AppBar(title: const Text('New ad')),
+      appBar: AppBar(title: Text(widget.ad == null ? 'New ad' : 'Edit ad')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
-        // live preview
-        ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-            height: 120,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(gradient: LinearGradient(colors: g)),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title.text.isEmpty ? 'Your title' : title.text, maxLines: 2, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
-                  Text(subtitle.text, maxLines: 1, style: const TextStyle(color: Colors.white, fontSize: 12)),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(color: C.yellow, borderRadius: BorderRadius.circular(10)),
-                    child: Text('${cta.text.isNotEmpty ? cta.text : action == 'offer' ? 'Offer a ride' : action == 'link' ? 'Know more' : 'Find rides'} →',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  ),
-                ]),
-              ),
-              if (image != null) const Icon(Icons.image_outlined, color: Colors.white, size: 40),
-            ]),
-          ),
-        ),
+        const Text('LIVE PREVIEW – exactly as passengers see it', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.muted, letterSpacing: 0.5)),
+        const SizedBox(height: 8),
+        AdBanner(_preview, localImage: imageBytes),
         const SizedBox(height: 16),
         const FieldLabel('Banner image (optional)'),
-        OutlinedButton.icon(
-          onPressed: () async {
-            final b = await pickPhotoBase64(context, allowCamera: false);
-            if (b != null) setState(() => image = b);
-          },
-          icon: Icon(image == null ? Icons.add_photo_alternate_outlined : Icons.check_circle, color: C.green),
-          label: Text(image == null ? 'Choose image' : 'Image added – change'),
-        ),
+        Row(children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                final b = await pickPhotoBase64(context, allowCamera: false);
+                if (b != null) {
+                  setState(() {
+                    imageB64 = b;
+                    imageBytes = base64Decode(b);
+                    removeImage = false;
+                  });
+                }
+              },
+              icon: Icon(hasImg ? Icons.check_circle : Icons.add_photo_alternate_outlined, color: C.green),
+              label: Text(hasImg ? 'Change image' : 'Choose image'),
+            ),
+          ),
+          if (hasImg) ...[
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: () => setState(() {
+                imageB64 = null;
+                imageBytes = null;
+                removeImage = true;
+              }),
+              child: const Text('Remove', style: TextStyle(color: C.red)),
+            ),
+          ],
+        ]),
         const SizedBox(height: 12),
         const FieldLabel('Title'),
         TextField(controller: title, maxLength: 60, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'Weekend trip to Nainital?', counterText: '')),
@@ -954,23 +1088,19 @@ class _NewAdState extends State<_NewAd> {
         const SizedBox(height: 12),
         const FieldLabel('Colour'),
         Wrap(spacing: 10, children: [
-          for (final e in _adColors.entries)
+          for (final e in adColors.entries)
             GestureDetector(
               onTap: () => setState(() => color = e.key),
               child: Container(
                 width: 38,
                 height: 38,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: e.value),
-                  shape: BoxShape.circle,
-                  border: Border.all(color: color == e.key ? C.ink : Colors.transparent, width: 3),
-                ),
+                decoration: BoxDecoration(gradient: LinearGradient(colors: e.value), shape: BoxShape.circle, border: Border.all(color: color == e.key ? C.ink : Colors.transparent, width: 3)),
               ),
             ),
         ]),
         const SizedBox(height: 14),
         const FieldLabel('Button opens'),
-        chips([('search', 'Search screen'), ('offer', 'Offer ride'), ('link', 'Website link')], action, (v) => action = v),
+        chips([('search', 'Find rides (From/To)'), ('offer', 'Offer ride'), ('link', 'Website link')], action, (v) => action = v),
         if (action == 'link') ...[
           const SizedBox(height: 10),
           TextField(controller: link, keyboardType: TextInputType.url, decoration: const InputDecoration(hintText: 'https://…')),
@@ -994,23 +1124,261 @@ class _NewAdState extends State<_NewAd> {
               ? null
               : () async {
                   setState(() => busy = true);
-                  final ok = await act(context, () => Api.post('/admin/ads', {
-                        'title': title.text.trim(),
-                        'subtitle': subtitle.text.trim(),
-                        'cta': cta.text.trim(),
-                        'color': color,
-                        'action': action,
-                        if (action == 'link') 'link': link.text.trim(),
-                        if (start != null) 'startDate': start,
-                        if (end != null) 'endDate': end,
-                        'audience': audience,
-                        if (image != null) 'imageBase64': image,
-                      }));
+                  final body = {
+                    'title': title.text.trim(),
+                    'subtitle': subtitle.text.trim(),
+                    'cta': cta.text.trim(),
+                    'color': color,
+                    'action': action,
+                    if (action == 'link') 'link': link.text.trim(),
+                    if (start != null) 'startDate': start,
+                    if (end != null) 'endDate': end,
+                    'audience': audience,
+                    if (imageB64 != null) 'imageBase64': imageB64,
+                    if (removeImage) 'removeImage': true,
+                  };
+                  final ok = await act(context, () => widget.ad == null ? Api.post('/admin/ads', body) : Api.put('/admin/ads/${widget.ad!['id']}', body));
                   if (!mounted) return;
                   setState(() => busy = false);
                   if (ok) Navigator.pop(context, true);
                 },
-          child: const Text('Publish ad'),
+          child: Text(widget.ad == null ? 'Publish ad' : 'Save changes'),
+        ),
+      ]),
+    );
+  }
+}
+
+class _FestivalTab extends StatefulWidget {
+  const _FestivalTab();
+  @override
+  State<_FestivalTab> createState() => _FestivalTabState();
+}
+
+class _FestivalTabState extends State<_FestivalTab> {
+  Key k = UniqueKey();
+  String? sel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Loader<Map<String, dynamic>>(
+      key: k,
+      load: () async => Map<String, dynamic>.from(await Api.get('/admin/festivals')),
+      builder: (context, d, reload) {
+        final list = List<Map<String, dynamic>>.from((d['festivals'] as List).map((e) => Map<String, dynamic>.from(e)));
+        sel ??= (list.firstWhere((f) => f['enabled'] == true, orElse: () => list.first))['key'] as String;
+        final f = list.firstWhere((x) => x['key'] == sel);
+        return ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 30), children: [
+          const Text('Decorate the HopHop app for a festival. Only one theme runs at a time; the app goes back to normal after the end date.',
+              style: TextStyle(color: C.muted, fontSize: 13)),
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.25,
+            children: [
+              for (final x in list)
+                GestureDetector(
+                  onTap: () => setState(() => sel = x['key'] as String),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: sel == x['key'] ? C.brand : C.line, width: 2),
+                      boxShadow: sel == x['key'] ? const [BoxShadow(color: Color(0x330E9F6E), blurRadius: 0, spreadRadius: 3)] : null,
+                      color: Colors.white,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Expanded(child: FestiveBackground(style: festivals[x['key']]!, animate: sel == x['key'])),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                        child: Row(children: [
+                          Expanded(
+                            child: Text('${festivals[x['key']]!.emoji} ${festivals[x['key']]!.name}',
+                                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          ),
+                          if (x['state'] != 'off') _state(x['state'] as String),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _FestivalEditor(key: ValueKey(f['key']), f: f, onSaved: () => setState(() => k = UniqueKey())),
+        ]);
+      },
+    );
+  }
+
+  Widget _state(String s) {
+    final (Color bg, Color fg) = switch (s) {
+      'live' => (C.mint, C.green),
+      'scheduled' => (C.amberBg, C.amber),
+      _ => (const Color(0xFFF1F5F9), C.muted),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+      child: Text(s[0].toUpperCase() + s.substring(1), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg)),
+    );
+  }
+}
+
+class _FestivalEditor extends StatefulWidget {
+  final Map<String, dynamic> f;
+  final VoidCallback onSaved;
+  const _FestivalEditor({super.key, required this.f, required this.onSaved});
+  @override
+  State<_FestivalEditor> createState() => _FestivalEditorState();
+}
+
+class _FestivalEditorState extends State<_FestivalEditor> {
+  late String? start = widget.f['startDate'] as String?;
+  late String? end = widget.f['endDate'] as String?;
+  late bool lights = widget.f['lights'] != false;
+  late bool greeting = widget.f['greeting'] != false;
+  late bool enabled = widget.f['enabled'] == true;
+  bool busy = false;
+
+  Future<String?> _date(String? cur) async {
+    final now = DateTime.now();
+    final d = await showDatePicker(context: context, initialDate: cur != null ? DateTime.parse(cur) : now, firstDate: now.subtract(const Duration(days: 1)), lastDate: now.add(const Duration(days: 400)));
+    return d == null ? cur : ymd(d);
+  }
+
+  Future<void> _save(bool on) async {
+    setState(() => busy = true);
+    final ok = await act(
+      context,
+      () => Api.put('/admin/festivals/${widget.f['key']}', {'enabled': on, 'startDate': start, 'endDate': end, 'lights': lights, 'greeting': greeting}),
+    );
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (ok) enabled = on;
+    });
+    if (ok) {
+      toast(context, on ? 'Theme saved. Apps update within a minute.' : 'Theme switched off');
+      widget.onSaved();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = festivals[widget.f['key']]!;
+    return CardBox(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('${st.emoji} ${st.name}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        const FieldLabel('Show from – to'),
+        Row(children: [
+          Expanded(child: OutlinedButton(onPressed: () async { final d = await _date(start); setState(() => start = d); }, child: Text(start ?? 'From today'))),
+          const SizedBox(width: 10),
+          Expanded(child: OutlinedButton(onPressed: () async { final d = await _date(end); setState(() => end = d); }, child: Text(end ?? 'No end date'))),
+        ]),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: lights,
+          activeThumbColor: Colors.white,
+          activeTrackColor: C.brand,
+          onChanged: (v) => setState(() => lights = v),
+          title: const Text('Lights & sparkle animation', style: TextStyle(fontSize: 14)),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: greeting,
+          activeThumbColor: Colors.white,
+          activeTrackColor: C.brand,
+          onChanged: (v) => setState(() => greeting = v),
+          title: const Text('Festival greeting on Home', style: TextStyle(fontSize: 14)),
+        ),
+        const SizedBox(height: 6),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FestivalPreview(style: st, lights: lights, greeting: greeting))),
+          icon: const Icon(Icons.phone_android),
+          label: const Text('Preview on my phone'),
+        ),
+        const SizedBox(height: 8),
+        ElevatedButton(onPressed: busy ? null : () => _save(true), child: Text(enabled ? 'Save changes' : 'Turn on ${st.name} theme')),
+        if (enabled) TextButton(onPressed: busy ? null : () => _save(false), child: const Text('Switch off', style: TextStyle(color: C.red))),
+      ]),
+    );
+  }
+}
+
+/// Full-screen look at the passenger Home header with a festival theme.
+class FestivalPreview extends StatelessWidget {
+  final FestivalStyle style;
+  final bool lights;
+  final bool greeting;
+  const FestivalPreview({super.key, required this.style, this.lights = true, this.greeting = true});
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.of(context).padding.top;
+    Widget cell(String l, String v, {bool hint = false}) => Padding(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(l, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: C.muted)),
+            Text(v, style: TextStyle(fontSize: 17, color: hint ? C.faint : C.ink)),
+          ]),
+        );
+    return Scaffold(
+      backgroundColor: C.bg,
+      body: Stack(children: [
+        ListView(padding: EdgeInsets.zero, children: [
+          Stack(children: [
+            Positioned(left: 0, right: 0, top: 0, height: top + 300, child: FestiveBackground(style: style, animate: lights)),
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, top + 40, 20, 0),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [const HopLogo(size: 40), const SizedBox(width: 10), Text('Hello, Suraj!', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: style.text))]),
+                const SizedBox(height: 18),
+                FestiveHeadline(style, greeting: greeting),
+                const SizedBox(height: 70),
+                Container(
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22), border: Border.all(color: style.accent, width: 2)),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    cell('From', 'Lucknow'),
+                    const Divider(height: 1),
+                    cell('To', 'Varanasi'),
+                    const Divider(height: 1),
+                    cell('Departure', 'Today'),
+                    Container(
+                      height: 56,
+                      color: style.accent,
+                      alignment: Alignment.center,
+                      child: const Text('Search', style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700)),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: style.stripBg, borderRadius: BorderRadius.circular(16)),
+                  child: Row(children: [
+                    Text(style.emoji, style: const TextStyle(fontSize: 22)),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(style.strip, style: TextStyle(color: style.stripFg, fontWeight: FontWeight.w700))),
+                  ]),
+                ),
+              ]),
+            ),
+          ]),
+        ]),
+        Positioned(
+          top: top + 4,
+          right: 8,
+          child: IconButton.filled(
+            style: IconButton.styleFrom(backgroundColor: Colors.black38),
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close, color: Colors.white),
+          ),
         ),
       ]),
     );

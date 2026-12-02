@@ -11,6 +11,8 @@ import '../i18n.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'ad_banner.dart';
+import 'festive.dart';
 import 'profile.dart';
 import 'ride.dart';
 import 'shell.dart';
@@ -201,15 +203,23 @@ class _SearchTabState extends State<SearchTab> {
     final female = s.me?['gender'] == 'female';
     final top = MediaQuery.of(context).padding.top;
     final name = ((s.me?['name'] ?? '') as String).trim();
+    final fest = festivals[s.festival?['key']];
+    final accent = fest?.accent ?? C.green;
     const line = Divider(height: 1, thickness: 1.5, color: Color(0xFFEEF1F0));
     return Container(
       color: C.bg,
       child: ListView(padding: EdgeInsets.zero, children: [
         // Header and search card share one Stack, so every part of the card can be tapped.
         Stack(children: [
-          Positioned(left: 0, right: 0, top: 0, height: top + 250, child: Container(color: C.mint)),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: top + (fest != null ? 300 : 250),
+            child: fest != null ? FestiveBackground(style: fest, animate: s.festival?['lights'] != false) : Container(color: C.mint),
+          ),
           Padding(
-            padding: EdgeInsets.fromLTRB(16, top + 14, 16, 0),
+            padding: EdgeInsets.fromLTRB(16, top + (fest != null && fest.key != 'holi' && fest.key != 'independence' && fest.key != 'newyear' && fest.key != 'eid' ? 40 : 14), 16, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -218,12 +228,15 @@ class _SearchTabState extends State<SearchTab> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text('${t('Hello')}, ${name.isEmpty ? s.firstName : name}!',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: fest?.text ?? C.ink)),
                   ),
                   _Bell(count: s.unread),
                 ]),
               ),
               const SizedBox(height: 18),
+              if (fest != null)
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: FestiveHeadline(fest, greeting: s.festival?['greeting'] != false))
+              else
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Text.rich(
@@ -241,7 +254,7 @@ class _SearchTabState extends State<SearchTab> {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: C.brand, width: 2),
+                  border: Border.all(color: fest?.accent ?? C.brand, width: 2),
                   boxShadow: const [BoxShadow(color: Color(0x1A0F172A), blurRadius: 24, offset: Offset(0, 10))],
                 ),
                 clipBehavior: Clip.antiAlias,
@@ -292,7 +305,7 @@ class _SearchTabState extends State<SearchTab> {
                   line,
                   _cell(t('Passengers'), '$seats ${t(seats == 1 ? 'passenger' : 'passengers')}', '', _pickSeats),
                   Material(
-                    color: C.green,
+                    color: accent,
                     child: InkWell(
                       onTap: _search,
                       child: SizedBox(
@@ -310,7 +323,20 @@ class _SearchTabState extends State<SearchTab> {
             ]),
           ),
         ]),
-        const _AdsCarousel(),
+        if (fest != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(color: fest.stripBg, borderRadius: BorderRadius.circular(16)),
+              child: Row(children: [
+                Text(fest.emoji, style: const TextStyle(fontSize: 22)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(t(fest.strip), style: TextStyle(color: fest.stripFg, fontWeight: FontWeight.w700, fontSize: 13.5))),
+              ]),
+            ),
+          ),
+        _AdsCarousel(onFindRides: () => _pick(true)),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -371,8 +397,11 @@ class _SearchTabState extends State<SearchTab> {
 }
 
 /// Promotions from the Admin app, shown under the search card. Hidden when there are none.
+/// Promotions from the Admin app, shown under the search card. Hidden when there are none.
+/// Reloads by itself when admins add, edit, pause or delete an ad.
 class _AdsCarousel extends StatefulWidget {
-  const _AdsCarousel();
+  final VoidCallback onFindRides;
+  const _AdsCarousel({required this.onFindRides});
   @override
   State<_AdsCarousel> createState() => _AdsCarouselState();
 }
@@ -382,32 +411,38 @@ class _AdsCarouselState extends State<_AdsCarousel> {
   final page = PageController();
   int at = 0;
   Timer? timer;
-
-  static const _colors = {
-    'green': [Color(0xFF0E9F6E), Color(0xFF065F46)],
-    'orange': [Color(0xFFF59E0B), Color(0xFFB45309)],
-    'blue': [Color(0xFF3B82F6), Color(0xFF1E40AF)],
-    'purple': [Color(0xFF8B5CF6), Color(0xFF5B21B6)],
-    'dark': [Color(0xFF334155), Color(0xFF0F172A)],
-  };
+  String version = '';
 
   @override
   void initState() {
     super.initState();
+    _load();
+    Session.i.addListener(_changed);
+    timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !page.hasClients || ads.length < 2) return;
+      page.animateToPage((at + 1) % ads.length, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+    });
+  }
+
+  void _changed() {
+    if (Session.i.adsVersion.isNotEmpty && Session.i.adsVersion != version) _load();
+  }
+
+  void _load() {
+    version = Session.i.adsVersion;
     Api.get('/ads').then((r) {
       if (!mounted) return;
-      setState(() => ads = List<Map<String, dynamic>>.from((r['ads'] as List).map((e) => Map<String, dynamic>.from(e))));
-      if (ads.length > 1) {
-        timer = Timer.periodic(const Duration(seconds: 5), (_) {
-          if (!mounted || !page.hasClients) return;
-          page.animateToPage((at + 1) % ads.length, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
-        });
-      }
+      setState(() {
+        ads = List<Map<String, dynamic>>.from((r['ads'] as List).map((e) => Map<String, dynamic>.from(e)));
+        if (at >= ads.length) at = 0;
+      });
+      if (page.hasClients && ads.isNotEmpty) page.jumpToPage(at);
     }).catchError((_) {});
   }
 
   @override
   void dispose() {
+    Session.i.removeListener(_changed);
     timer?.cancel();
     page.dispose();
     super.dispose();
@@ -415,8 +450,13 @@ class _AdsCarouselState extends State<_AdsCarousel> {
 
   Future<void> _tap(Map<String, dynamic> a) async {
     Api.post('/ads/${a['id']}/tap', {}).catchError((_) => null);
-    if (a['action'] == 'offer') HomeShell.go(2);
-    if (a['action'] == 'link' && a['link'] != null) await launchUrl(Uri.parse(a['link'] as String), mode: LaunchMode.externalApplication);
+    if (a['action'] == 'offer') {
+      HomeShell.go(2);
+    } else if (a['action'] == 'link' && a['link'] != null) {
+      await launchUrl(Uri.parse(a['link'] as String), mode: LaunchMode.externalApplication);
+    } else {
+      widget.onFindRides();
+    }
   }
 
   @override
@@ -431,57 +471,7 @@ class _AdsCarouselState extends State<_AdsCarousel> {
             controller: page,
             itemCount: ads.length,
             onPageChanged: (i) => setState(() => at = i),
-            itemBuilder: (c, i) {
-              final a = ads[i];
-              final g = _colors[a['color']] ?? _colors['green']!;
-              final img = a['image'] as String?;
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: GestureDetector(
-                  onTap: () => _tap(a),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: Stack(fit: StackFit.expand, children: [
-                      DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: g, begin: Alignment.topLeft, end: Alignment.bottomRight))),
-                      if (img != null) Positioned.fill(left: 120, child: AuthImage(img)),
-                      if (img != null)
-                        Positioned.fill(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(gradient: LinearGradient(colors: [g[1], g[1].withValues(alpha: 0.85), g[1].withValues(alpha: 0)], stops: const [0, 0.45, 0.85])),
-                          ),
-                        ),
-                      Positioned(
-                        top: 10,
-                        right: 12,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.25), borderRadius: BorderRadius.circular(6)),
-                          child: const Text('Ad', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 14, 110, 12),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(a['title'] as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700, height: 1.2)),
-                          if ((a['subtitle'] as String).isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 3),
-                              child: Text(a['subtitle'] as String, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
-                            ),
-                          const Spacer(),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(color: C.yellow, borderRadius: BorderRadius.circular(10)),
-                            child: Text('${a['cta'] ?? t(a['action'] == 'offer' ? 'Offer a ride' : a['action'] == 'link' ? 'Know more' : 'Find rides')} →',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.ink)),
-                          ),
-                        ]),
-                      ),
-                    ]),
-                  ),
-                ),
-              );
-            },
+            itemBuilder: (c, i) => Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: AdBanner(ads[i], onTap: () => _tap(ads[i]))),
           ),
         ),
         if (ads.length > 1)

@@ -206,7 +206,20 @@ assert.equal(al.ads[0].taps, 1);
 await ok('POST', `/admin/ads/${ad.id}/active`, ADM.token, { active: false });
 assert.equal((await ok('GET', '/ads', W.token)).ads.length, 0);
 await fail(400, 'POST', '/admin/ads', ADM.token, { title: 'x', action: 'link', link: 'http://bad' });
+await ok('PUT', `/admin/ads/${ad.id}`, ADM.token, { title: 'Edited', action: 'search', removeImage: true });
+assert.equal((await ok('GET', '/admin/ads', ADM.token)).ads[0].title, 'Edited');
+const v1 = (await ok('GET', '/me', W.token)).adsVersion;
 await ok('DELETE', `/admin/ads/${ad.id}`, ADM.token);
+assert.notEqual((await ok('GET', '/me', W.token)).adsVersion, v1, 'ads version changes');
+// festival themes
+assert.equal((await ok('GET', '/me', W.token)).festival, null);
+await ok('PUT', '/admin/festivals/diwali', ADM.token, { enabled: true, lights: true });
+assert.equal((await ok('GET', '/me', W.token)).festival.key, 'diwali');
+await ok('PUT', '/admin/festivals/holi', ADM.token, { enabled: true, startDate: plus(5) });
+assert.equal((await ok('GET', '/me', W.token)).festival, null, 'only one festival; holi not started');
+const fl = await ok('GET', '/admin/festivals', ADM.token);
+assert.equal(fl.festivals.find((f) => f.key === 'holi').state, 'scheduled');
+await ok('PUT', '/admin/festivals/holi', ADM.token, { enabled: false });
 
 // driver cancels ride → passengers told; block; delete account
 await ok('POST', `/rides/${lr.ids[0]}/book`, ADM.token, { date: plus(2), seats: 1 }).catch(() => null);

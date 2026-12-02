@@ -46,6 +46,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS ads (
     id TEXT PRIMARY KEY, title TEXT, subtitle TEXT, cta TEXT, color TEXT, image_id TEXT, action TEXT, link TEXT,
     start_date TEXT, end_date TEXT, audience TEXT DEFAULT 'all', active INTEGER DEFAULT 1, views INTEGER DEFAULT 0, taps INTEGER DEFAULT 0, created_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS festivals (
+    key TEXT PRIMARY KEY, start_date TEXT, end_date TEXT, enabled INTEGER DEFAULT 0, lights INTEGER DEFAULT 1, greeting INTEGER DEFAULT 1, updated_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS blocks (user_id TEXT, blocked_id TEXT, PRIMARY KEY(user_id, blocked_id))`,
 ];
 
@@ -58,6 +60,7 @@ const MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN id_note TEXT`,
   `ALTER TABLE users ADD COLUMN id_submitted_at TEXT`,
   `ALTER TABLE bookings ADD COLUMN cancelled_by TEXT`,
+  `ALTER TABLE ads ADD COLUMN updated_at TEXT`,
 ];
 
 let ready: Promise<void> | null = null;

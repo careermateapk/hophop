@@ -31,7 +31,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     HomeShell._current = this;
     WidgetsBinding.instance.addObserver(this);
-    timer = Timer.periodic(const Duration(seconds: 45), (_) => Session.i.refresh().catchError((_) {}));
+    timer = Timer.periodic(const Duration(seconds: 30), (_) => Session.i.refresh().catchError((_) {}));
   }
 
   @override

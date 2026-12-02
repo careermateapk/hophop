@@ -11,6 +11,10 @@ class Session extends ChangeNotifier {
 
   Map<String, dynamic>? me;
   int unread = 0;
+  /// Active festival theme from the Admin app: {key, lights, greeting} or null.
+  Map<String, dynamic>? festival;
+  /// Changes whenever admins add, edit, pause or delete an ad.
+  String adsVersion = '';
   bool loading = true;
   String? endedNote;
 
@@ -45,6 +49,8 @@ class Session extends ChangeNotifier {
     final r = await Api.get('/me');
     me = Map<String, dynamic>.from(r['user']);
     unread = (r['unread'] ?? 0) as int;
+    festival = r['festival'] == null ? null : Map<String, dynamic>.from(r['festival']);
+    adsVersion = (r['adsVersion'] ?? '') as String;
     I18n.lang = (me?['lang'] ?? 'en') as String;
     notifyListeners();
   }
