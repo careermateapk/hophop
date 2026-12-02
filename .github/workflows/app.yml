@@ -1,0 +1,59 @@
+name: app
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/app.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: app
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter --version
+      - name: Create Android project files
+        run: flutter create --org com.hophop --project-name hophop --platforms android --no-pub .
+      - run: bash tool/configure_android.sh
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - run: flutter build apk --release --dart-define=API_BASE="$(cat api_base.txt)"
+      - name: Sign HopHop.apk
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks signing/hophop-pilot.jks --ks-key-alias hophop \
+            --ks-pass "pass:$(cat signing/password.txt)" --key-pass "pass:$(cat signing/password.txt)" \
+            --out HopHop.apk build/app/outputs/flutter-apk/app-release.apk
+          "$BT/apksigner" verify HopHop.apk
+      - name: Free memory before the second build
+        run: |
+          (cd android && ./gradlew --stop) || true
+          pkill -f KotlinCompileDaemon || true
+      - name: Build HopHop Admin app
+        run: |
+          bash tool/make_admin.sh
+          flutter build apk --release --dart-define=APP=admin --dart-define=API_BASE="$(cat api_base.txt)"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks signing/hophop-pilot.jks --ks-key-alias hophop \
+            --ks-pass "pass:$(cat signing/password.txt)" --key-pass "pass:$(cat signing/password.txt)" \
+            --out HopHop-Admin.apk build/app/outputs/flutter-apk/app-release.apk
+          "$BT/apksigner" verify HopHop-Admin.apk
+      - name: Publish APKs as a GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "app-build-${{ github.run_number }}" HopHop.apk HopHop-Admin.apk \
+            --title "HopHop app · build ${{ github.run_number }}" \
+            --notes "HopHop.apk: the app for everyone. HopHop-Admin.apk: only for HopHop admins. Server: $(cat api_base.txt)" \
+            --latest

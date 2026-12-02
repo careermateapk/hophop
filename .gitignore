@@ -1,0 +1,11 @@
+node_modules/
+server/.build/
+.wrangler/
+app/build/
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/android/
+app/pubspec.lock
+*.iml
+.idea/

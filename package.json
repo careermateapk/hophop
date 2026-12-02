@@ -1,0 +1,14 @@
+{
+  "name": "hophop",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p server/tsconfig.json",
+    "test": "bash server/test/test.sh",
+    "legal": "node legal/build.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2",
+    "wrangler": "^4.60.0"
+  }
+}

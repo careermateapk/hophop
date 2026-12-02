@@ -1,0 +1,21 @@
+name: server
+on:
+  push:
+    branches: [main]
+    paths: ["server/**", "legal/**", "wrangler.jsonc", "package.json", ".github/workflows/server.yml"]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - name: Legal pages are up to date
+        run: node legal/build.mjs && git diff --exit-code server/src/legal.ts app/lib/legal_text.dart
+      - run: npx tsc -p server/tsconfig.json
+      - name: API tests (SQLite copy of D1)
+        run: PATH="$PWD/node_modules/.bin:$PATH" bash server/test/test.sh
+      - name: Check the Cloudflare bundle (no upload)
+        run: npx wrangler deploy --dry-run --outdir /tmp/wrangler-out

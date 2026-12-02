@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HopHop splash screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;700;800&amp;display=swap">
+<style>
+body{margin:0}
+.hh-rider{animation:hhRider 4s ease-out infinite}
+.hh-px{animation:hhPx 4s linear infinite}
+.hh-py{animation:hhPy 4s infinite}
+.hh-trail{animation:hhTrail 4s infinite}
+.hh-pair{animation:hhPair 4s ease-in-out infinite}
+.hh-speed{animation:hhSpeed 4s infinite}
+.hh-word{animation:hhWord 4s ease-out infinite}
+.hh-tag{animation:hhTag 4s infinite}
+.hh-load{animation:hhLoad 4s ease-in-out infinite}
+@keyframes hhRider{0%{opacity:0;transform:translateX(120px)}14%{opacity:1;transform:translateX(0)}50%{transform:scale(1)}54%{transform:scale(1.08,0.92)}58%{transform:scale(1)}90%{opacity:1}100%{opacity:0}}
+@keyframes hhPx{0%,16%{opacity:0;transform:translateX(-150px)}18%{opacity:1;transform:translateX(-150px)}44%{transform:translateX(0)}90%{opacity:1;transform:translateX(0)}100%{opacity:0;transform:translateX(0)}}
+@keyframes hhPy{0%,18%{transform:translateY(0);animation-timing-function:ease-out}31%{transform:translateY(-90px);animation-timing-function:ease-in}44%{transform:translateY(0)}48%{transform:scale(1.12,0.86)}52%,100%{transform:scale(1)}}
+@keyframes hhTrail{0%,20%{opacity:0}32%,55%{opacity:0.9}66%,100%{opacity:0}}
+@keyframes hhPair{0%,56%{transform:translateX(0)}68%,100%{transform:translateX(14px)}}
+@keyframes hhSpeed{0%,54%{opacity:0;transform:translateX(10px)}62%,88%{opacity:1;transform:translateX(0)}96%,100%{opacity:0}}
+@keyframes hhWord{0%,58%{opacity:0;transform:translateY(14px)}70%,90%{opacity:1;transform:translateY(0)}100%{opacity:0}}
+@keyframes hhTag{0%,66%{opacity:0}78%,90%{opacity:1}100%{opacity:0}}
+@keyframes hhLoad{0%{width:0}88%{width:100%;opacity:1}100%{width:100%;opacity:0}}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #087A55; font-family: Poppins, system-ui, sans-serif; position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px">
+<div style="position: relative; width: 240px; height: 150px" role="img" aria-label="HopHop logo animation: passenger dot hops in beside the rider dot">
+<div style="position: absolute; left: 10px; right: 10px; top: 128px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.3)"></div>
+<div class="hh-pair" style="position: absolute; left: 0; top: 0; width: 240px; height: 150px">
+<svg class="hh-trail" width="210" height="180" viewBox="0 0 210 180" aria-hidden="true" style="position: absolute; left: -78px; top: -40px">
+<path d="M26 140 Q101 -40 176 140" fill="none" stroke="#FDE047" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 9"/>
+</svg>
+<div class="hh-speed" style="position: absolute; left: 14px; top: 80px; width: 34px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.5)"></div>
+<div class="hh-speed" style="position: absolute; left: 24px; top: 104px; width: 30px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.5)"></div>
+<div class="hh-px" style="position: absolute; left: 72px; top: 74px; width: 52px; height: 52px">
+<div class="hh-py" style="width: 52px; height: 52px; border-radius: 50%; background: #FDE047; transform-origin: 50% 100%"></div>
+</div>
+<div class="hh-rider" style="position: absolute; left: 130px; top: 56px; width: 70px; height: 70px; border-radius: 50%; background: #FFFFFF; transform-origin: 50% 100%"></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
+<div class="hh-word" style="font-size: 46px; font-weight: 800; letter-spacing: -1.5px; color: #FFFFFF">Hop<span style="color: #FDE047">Hop</span></div>
+<div class="hh-tag" style="font-size: 16px; font-weight: 500; color: #FFFFFF">Share the ride. Split the cost.</div>
+</div>
+<div style="position: absolute; left: 135px; bottom: 72px; width: 120px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.25); overflow: hidden">
+<div class="hh-load" style="height: 4px; border-radius: 2px; background: #FDE047"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
