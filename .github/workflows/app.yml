@@ -28,7 +28,8 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
-      - run: flutter build apk --release --dart-define=API_BASE="$(cat api_base.txt)"
+      - name: Build HopHop.apk (one retry if a download fails)
+        run: flutter build apk --release --dart-define=API_BASE="$(cat api_base.txt)" || (sleep 20 && flutter build apk --release --dart-define=API_BASE="$(cat api_base.txt)")
       - name: Sign HopHop.apk
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
