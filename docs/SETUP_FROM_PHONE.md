@@ -65,7 +65,7 @@ Worker kholo → **Settings → Variables and Secrets → Add**:
 - Browser mein kholo: `https://hophop.<aapka-subdomain>.workers.dev/api/health`
 - `"google": true` aur `"secret": true` dikhna chahiye.
 - Privacy Policy: `…/privacy`, Terms: `…/terms`, account delete page: `…/delete-account` (Play Store mein yahi links daalne hain).
-- Agar link `hophop.aggarwal97kajal.workers.dev` se alag hai, toh mujhe bata do, main app ko naye link se jod dunga.
+- Agar link `hophop.pitaragames.workers.dev` se alag hai, toh mujhe bata do, main app ko naye link se jod dunga.
 
 ---
 
