@@ -5,7 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 /// Server address, set at build time (api_base.txt).
-const apiBase = String.fromEnvironment('API_BASE', defaultValue: 'https://hophop.aggarwal97kajal.workers.dev');
+const apiBase = String.fromEnvironment('API_BASE', defaultValue: 'https://hophop.pitaragames.workers.dev');
 
 /// "admin" builds the HopHop Admin app.
 const appKind = String.fromEnvironment('APP', defaultValue: 'user');
