@@ -25,6 +25,7 @@ class _SearchTabState extends State<SearchTab> {
   Place? from;
   Place? to;
   String date = todayYmd();
+  String? ret;
   int seats = 1;
   List<Map<String, dynamic>> recent = [];
 
@@ -63,7 +64,12 @@ class _SearchTabState extends State<SearchTab> {
   Future<void> _pickDate() async {
     final today = parseYmd(todayYmd());
     final d = await showDatePicker(context: context, initialDate: parseYmd(date), firstDate: today, lastDate: today.add(const Duration(days: 90)));
-    if (d != null) setState(() => date = ymd(d));
+    if (d != null) {
+      setState(() {
+        date = ymd(d);
+        if (ret != null && ret!.compareTo(date) < 0) ret = null;
+      });
+    }
   }
 
   Future<void> _pickSeats() async {
@@ -89,8 +95,42 @@ class _SearchTabState extends State<SearchTab> {
     _saveRecent(Map<String, dynamic>.from(s));
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => ResultsScreen(kind: kind, from: from!, to: to!, date: date, seats: seats, ladies: ladies)),
+      MaterialPageRoute(builder: (_) => ResultsScreen(kind: kind, from: from!, to: to!, date: date, returnDate: ret, seats: seats, ladies: ladies)),
     );
+  }
+
+  Future<void> _pickReturn() async {
+    final first = parseYmd(date);
+    final d = await showDatePicker(
+      context: context,
+      initialDate: ret != null ? parseYmd(ret!) : first.add(const Duration(days: 1)),
+      firstDate: first,
+      lastDate: first.add(const Duration(days: 90)),
+      helpText: t('Return date'),
+      cancelText: ret != null ? t('No return') : t('Cancel'),
+    );
+    setState(() => ret = d == null ? null : ymd(d));
+  }
+
+  Widget _cell(String label, String? value, String hint, VoidCallback onTap, {EdgeInsets pad = const EdgeInsets.fromLTRB(20, 12, 20, 12)}) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: pad,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: C.muted)),
+            const SizedBox(height: 2),
+            Text(value ?? hint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: value == null ? C.faint : C.ink)),
+          ]),
+        ),
+      );
+
+  String? _placeText(Place? p) {
+    if (p == null) return null;
+    final short = shortPlace(p['full'] as String);
+    return short == p['city'] ? p['city'] as String : '$short, ${p['city']}';
   }
 
   @override
@@ -98,51 +138,64 @@ class _SearchTabState extends State<SearchTab> {
     final s = Session.i;
     final female = s.me?['gender'] == 'female';
     final top = MediaQuery.of(context).padding.top;
+    final name = ((s.me?['name'] ?? '') as String).trim();
+    const line = Divider(height: 1, thickness: 1.5, color: Color(0xFFEEF1F0));
     return Container(
       color: C.bg,
       child: ListView(padding: EdgeInsets.zero, children: [
-        Container(
-          color: C.green,
-          padding: EdgeInsets.fromLTRB(16, top + 16, 16, 76),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t('Namaste,'), style: const TextStyle(color: Colors.white, fontSize: 14)),
-                  Text(s.firstName, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
+        // Header and search card share one Stack, so every part of the card can be tapped.
+        Stack(children: [
+          Positioned(left: 0, right: 0, top: 0, height: top + 250, child: Container(color: C.mint)),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, top + 14, 16, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(children: [
+                  const HopLogo(size: 40),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text('${t('Hello')}, ${name.isEmpty ? s.firstName : name}!',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                  ),
+                  _Bell(count: s.unread),
                 ]),
               ),
-              _Bell(count: s.unread),
-            ]),
-            const SizedBox(height: 8),
-            Text(t('Where are you going today?'), style: const TextStyle(color: Colors.white, fontSize: 15)),
-          ]),
-        ),
-        Transform.translate(
-          offset: const Offset(0, -58),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              CardBox(
-                padding: const EdgeInsets.all(12),
+              const SizedBox(height: 18),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: '${t('Share the ride.')}\n'),
+                    TextSpan(text: t('Split the cost.'), style: const TextStyle(color: C.green)),
+                  ]),
+                  style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, height: 1.15, letterSpacing: -0.5, color: C.ink),
+                ),
+              ),
+              const SizedBox(height: 14),
+              _Tabs(value: kind, onChanged: (v) => setState(() => kind = v)),
+              const SizedBox(height: 14),
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: C.brand, width: 2),
+                  boxShadow: const [BoxShadow(color: Color(0x1A0F172A), blurRadius: 24, offset: Offset(0, 10))],
+                ),
+                clipBehavior: Clip.antiAlias,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  _Tabs(
-                    value: kind,
-                    onChanged: (v) => setState(() => kind = v),
-                  ),
-                  const SizedBox(height: 6),
                   Stack(children: [
-                    Column(children: [
-                      _PlaceRow(label: t('From'), place: from, filled: false, onTap: () => _pick(true)),
-                      const Divider(indent: 28),
-                      _PlaceRow(label: t('To'), place: to, filled: true, onTap: () => _pick(false)),
+                    Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      _cell(t('From'), _placeText(from), t(kind == 'commute' ? 'Area, landmark or office' : 'City or place'), () => _pick(true), pad: const EdgeInsets.fromLTRB(20, 12, 64, 12)),
+                      line,
+                      _cell(t('To'), _placeText(to), t(kind == 'commute' ? 'Area, landmark or office' : 'City or place'), () => _pick(false), pad: const EdgeInsets.fromLTRB(20, 12, 64, 12)),
                     ]),
                     Positioned(
-                      right: 0,
-                      top: 34,
+                      right: 14,
+                      top: 46,
                       child: Material(
                         color: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: C.line)),
+                        shape: const CircleBorder(side: BorderSide(color: C.field, width: 1.5)),
                         child: IconButton(
                           tooltip: t('Swap'),
                           icon: const Icon(Icons.swap_vert_rounded, color: C.green),
@@ -155,67 +208,98 @@ class _SearchTabState extends State<SearchTab> {
                       ),
                     ),
                   ]),
-                  const Divider(),
-                  Row(children: [
-                    Expanded(child: _MiniField(icon: Icons.calendar_today_outlined, label: t('Date'), value: niceDate(date), onTap: _pickDate)),
-                    Container(width: 1, height: 36, color: const Color(0xFFEEF2F0)),
-                    const SizedBox(width: 10),
-                    Expanded(child: _MiniField(icon: Icons.people_outline, label: t('Seats'), value: '$seats ${t(seats == 1 ? 'passenger' : 'passengers')}', onTap: _pickSeats)),
-                  ]),
-                  const SizedBox(height: 10),
-                  ElevatedButton.icon(onPressed: _search, icon: const Icon(Icons.search_rounded), label: Text(t('Search rides'))),
+                  line,
+                  IntrinsicHeight(
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Expanded(child: _cell(t('Departure'), niceDate(date), '', _pickDate)),
+                      const VerticalDivider(width: 1.5, thickness: 1.5, color: Color(0xFFEEF1F0)),
+                      Expanded(
+                        child: Stack(children: [
+                          Positioned.fill(child: _cell(t('Return'), ret == null ? null : niceDate(ret), t('Date'), _pickReturn)),
+                          if (ret != null)
+                            Positioned(
+                              right: 4,
+                              top: 0,
+                              bottom: 0,
+                              child: IconButton(tooltip: t('No return'), icon: const Icon(Icons.close_rounded, size: 18, color: C.faint), onPressed: () => setState(() => ret = null)),
+                            ),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                  line,
+                  _cell(t('Passengers'), '$seats ${t(seats == 1 ? 'passenger' : 'passengers')}', '', _pickSeats),
+                  Material(
+                    color: C.green,
+                    child: InkWell(
+                      onTap: _search,
+                      child: SizedBox(
+                        height: 58,
+                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          const Icon(Icons.search_rounded, color: Colors.white),
+                          const SizedBox(width: 8),
+                          Text(t('Search'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                        ]),
+                      ),
+                    ),
+                  ),
                 ]),
               ),
-              if (recent.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                SectionTitle(t('Recent searches')),
-                CardBox(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                  child: Column(children: [
-                    for (var i = 0; i < recent.length && i < 3; i++) ...[
-                      if (i > 0) const Divider(),
-                      _RecentRow(
-                        r: recent[i],
-                        onTap: () {
-                          final r = recent[i];
-                          setState(() {
-                            kind = r['kind'] as String;
-                            from = Map<String, dynamic>.from(r['from']);
-                            to = Map<String, dynamic>.from(r['to']);
-                            seats = (r['seats'] ?? 1) as int;
-                          });
-                          _search();
-                        },
-                      ),
-                    ],
-                  ]),
-                ),
-              ],
-              if (female) ...[
-                const SizedBox(height: 14),
-                CardBox(
-                  color: C.amberBg,
-                  border: const Color(0xFFFDE68A),
-                  onTap: () => _search(ladies: true),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  child: Row(children: [
-                    const Icon(Icons.female_rounded, color: Color(0xFFB45309)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(t('Ladies-only rides'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text(t('Women drivers & passengers only'), style: const TextStyle(fontSize: 12, color: C.muted)),
-                      ]),
-                    ),
-                    const Icon(Icons.chevron_right, color: C.muted),
-                  ]),
-                ),
-              ],
-              const SizedBox(height: 14),
-              InfoBox(t('HopHop is for sharing costs. Pay the driver directly in cash or UPI at pickup.'), icon: Icons.handshake_outlined, bg: C.mint, fg: C.green),
-              const SizedBox(height: 60),
             ]),
           ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (recent.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              SectionTitle(t('Recent searches')),
+              CardBox(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: Column(children: [
+                  for (var i = 0; i < recent.length && i < 3; i++) ...[
+                    if (i > 0) const Divider(),
+                    _RecentRow(
+                      r: recent[i],
+                      onTap: () {
+                        final r = recent[i];
+                        setState(() {
+                          kind = r['kind'] as String;
+                          from = Map<String, dynamic>.from(r['from']);
+                          to = Map<String, dynamic>.from(r['to']);
+                          seats = (r['seats'] ?? 1) as int;
+                        });
+                        _search();
+                      },
+                    ),
+                  ],
+                ]),
+              ),
+            ],
+            if (female) ...[
+              const SizedBox(height: 14),
+              CardBox(
+                color: C.amberBg,
+                border: const Color(0xFFFDE68A),
+                onTap: () => _search(ladies: true),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(children: [
+                  const Icon(Icons.female_rounded, color: Color(0xFFB45309)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(t('Ladies-only rides'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(t('Women drivers & passengers only'), style: const TextStyle(fontSize: 12, color: C.muted)),
+                    ]),
+                  ),
+                  const Icon(Icons.chevron_right, color: C.muted),
+                ]),
+              ),
+            ],
+            const SizedBox(height: 14),
+            InfoBox(t('HopHop is for sharing costs. Pay the driver directly in cash or UPI at pickup.'), icon: Icons.handshake_outlined, bg: C.mint, fg: C.green),
+            const SizedBox(height: 130),
+          ]),
         ),
       ]),
     );
@@ -228,11 +312,11 @@ class _Bell extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Stack(clipBehavior: Clip.none, children: [
         Material(
-          color: Colors.white.withValues(alpha: 0.15),
+          color: Colors.white,
           borderRadius: BorderRadius.circular(14),
           child: IconButton(
             tooltip: t('Notifications'),
-            icon: const Icon(Icons.notifications_none_rounded, color: Colors.white),
+            icon: const Icon(Icons.notifications_none_rounded, color: C.ink),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
           ),
         ),
@@ -242,7 +326,7 @@ class _Bell extends StatelessWidget {
             top: -2,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(10), border: Border.all(color: C.green, width: 2)),
+              decoration: BoxDecoration(color: C.red, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white, width: 2)),
               child: Text(count > 9 ? '9+' : '$count', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
             ),
           ),
@@ -466,15 +550,21 @@ class ResultsScreen extends StatefulWidget {
   final Place from;
   final Place to;
   final String date;
+  final String? returnDate;
   final int seats;
   final bool ladies;
-  const ResultsScreen({super.key, required this.kind, required this.from, required this.to, required this.date, required this.seats, this.ladies = false});
+  const ResultsScreen({super.key, required this.kind, required this.from, required this.to, required this.date, this.returnDate, required this.seats, this.ladies = false});
   @override
   State<ResultsScreen> createState() => _ResultsScreenState();
 }
 
 class _ResultsScreenState extends State<ResultsScreen> {
   late String date = widget.date;
+  late String outDate = widget.date;
+  late String? retDate = widget.returnDate;
+  bool back = false; // showing the return trip
+  Place get _from => back ? widget.to : widget.from;
+  Place get _to => back ? widget.from : widget.to;
   String sort = 'time';
   bool instant = false;
   late bool ladies = widget.ladies;
@@ -482,8 +572,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
   Future<List> _load() async {
     final q = {
-      'from': widget.from['city'],
-      'to': widget.to['city'],
+      'from': _from['city'],
+      'to': _to['city'],
       'date': date,
       'seats': '${widget.seats}',
       'kind': widget.kind,
@@ -503,7 +593,19 @@ class _ResultsScreenState extends State<ResultsScreen> {
   @override
   Widget build(BuildContext context) {
     final commute = widget.kind == 'commute';
-    final title = commute ? '${shortPlace(widget.from['full'])} → ${shortPlace(widget.to['full'])}' : '${widget.from['city']} → ${widget.to['city']}';
+    final title = commute ? '${shortPlace(_from['full'])} → ${shortPlace(_to['full'])}' : '${_from['city']} → ${_to['city']}';
+    void leg(bool b) {
+      if (b == back) return;
+      _re(() {
+        if (back) {
+          retDate = date;
+        } else {
+          outDate = date;
+        }
+        back = b;
+        date = back ? retDate! : outDate;
+      });
+    }
     final female = Session.i.me?['gender'] == 'female';
     return Scaffold(
       appBar: AppBar(
@@ -513,6 +615,31 @@ class _ResultsScreenState extends State<ResultsScreen> {
         ]),
       ),
       body: Column(children: [
+        if (retDate != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(color: const Color(0xFFEEF2F0), borderRadius: BorderRadius.circular(14)),
+              child: Row(children: [
+                for (final b in [false, true])
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => leg(b),
+                      child: Container(
+                        height: 46,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: back == b ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(11)),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Text(t(b ? 'Return' : 'Going'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: back == b ? C.green : C.muted)),
+                          Text(niceDate(b ? (back ? date : retDate) : (back ? outDate : date)), style: const TextStyle(fontSize: 11, color: C.muted)),
+                        ]),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
         SizedBox(
           height: 56,
           child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), children: [
