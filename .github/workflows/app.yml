@@ -21,6 +21,14 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
+      - name: Keep Gradle downloads between builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: gradle-${{ runner.os }}-
       - run: flutter --version
       - name: Create Android project files
         run: flutter create --org com.hophop --project-name hophop --platforms android --no-pub .
@@ -29,7 +37,7 @@ jobs:
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       - name: Build HopHop.apk (one retry if a download fails)
-        run: flutter build apk --release --dart-define=API_BASE="$(cat api_base.txt)" || (sleep 20 && flutter build apk --release --dart-define=API_BASE="$(cat api_base.txt)")
+        run: flutter build apk --release --dart-define=API_BASE="$(cat api_base.txt)" || (sleep 90 && flutter build apk --release --dart-define=API_BASE="$(cat api_base.txt)")
       - name: Sign HopHop.apk
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
