@@ -68,8 +68,13 @@ class Session extends ChangeNotifier {
     try {
       await g.signOut();
     } catch (_) {}
-    final acc = await g.signIn();
-    if (acc == null) return false;
+    final GoogleSignInAccount? acc;
+    try {
+      acc = await g.signIn();
+    } catch (e) {
+      throw ApiError('Google login failed. Please try again ($e)');
+    }
+    if (acc == null) throw ApiError('Google login was not completed. If you chose an account, Google login setup (Android client) needs a check');
     final auth = await acc.authentication;
     final idToken = auth.idToken;
     if (idToken == null) throw ApiError('Google login failed. Please try again');
