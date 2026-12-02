@@ -23,6 +23,8 @@ class HopHopApp extends StatelessWidget {
     return AnimatedBuilder(
       animation: Session.i,
       builder: (context, _) => MaterialApp(
+        // A new navigator on login/logout, so old screens never stay on top
+        key: ValueKey(Session.i.loggedIn),
         title: isAdminApp ? 'HopHop Admin' : 'HopHop',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
@@ -39,10 +41,12 @@ class Root extends StatefulWidget {
 }
 
 class _RootState extends State<Root> {
-  bool splashDone = false;
+  static bool splashDone = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Session.i, builder: (context, _) => _screen());
+
+  Widget _screen() {
     final s = Session.i;
     if (!splashDone || s.loading) {
       return SplashScreen(onDone: () => setState(() => splashDone = true));
